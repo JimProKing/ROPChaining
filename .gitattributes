@@ -1,0 +1,3 @@
+# The lab files are used inside a Linux container: keep LF line endings on every platform.
+* text=auto eol=lf
+*.bat text eol=crlf

